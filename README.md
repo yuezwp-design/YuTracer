@@ -7,6 +7,21 @@
 纯本地仿真引擎，无需联网即可使用核心功能。APK 由作者在 Releases 发布，
 仓库只放客户端源码。
 
+## 界面预览
+
+| 拓扑画布 | AI 助手 | 物理视图 |
+| --- | --- | --- |
+| ![拓扑画布](docs/screenshots/01-canvas.jpg) | ![AI 助手](docs/screenshots/02-ai-assistant.jpg) | ![物理视图](docs/screenshots/03-physical.jpg) |
+
+- **拓扑画布**：路由器/交换机/PC/服务器连线成网，端口标签标在连线两端，
+  绿点表示链路通、灰点表示未通（未配 IP、接口未开或线缆类型不对）；
+  底部是设备托盘，右下可切换实时/模拟模式。
+- **AI 助手**：内置 AI 对话，回复带表格与代码高亮，下方小灰字显示
+  步数、tok/s 与上下文用量（含缓存量）；它能通过 MCP 工具直接读拓扑、
+  下发配置、验证连通性（见下节）。
+- **物理视图**：城市 → 大楼 → 配线间/机柜的层级视图，设备按 U 位列出
+  型号、IP、接口开启数与 MAC；线缆列表会指出类型错误等未连通原因。
+
 ## 下载安装
 
 到本仓库的 **Releases（发行版）** 页面下载最新版 APK 安装即可。
@@ -45,6 +60,34 @@
   工具调用可直接操作拓扑与排查问题；权限分只读/询问用户/完全权限。
   API Key 只保存在本机。
 - 全中文界面，浅色/深色整 App 切换，所有终端真交互输入（无底部输入框）。
+
+## 内置 AI 与 MCP 工具
+
+App 内置 AI 助手（抽屉进入）：自行添加 OpenAI 兼容供应商、填 API Key、
+勾选模型即可对话，Key 只存本机。流式回复、思考过程折叠展开、工具调用
+就地折叠、聊天实时保存、多会话与收藏、联网搜索、用量统计（步数 ·
+tok/s · 上下文总量（已缓存量），取自供应商 usage）。
+
+AI 通过内置的 **62 个 MCP 工具**直接操作模拟器，不只是口头回答。
+权限分只读 / 询问用户 / 完全权限，写操作默认要你确认，工具结果会
+如实报告是否真正生效。工具按用途分：
+
+- **读状态**：`get_topology`、`get_device_config`、`list_interfaces`、
+  `get_routing_table`、`get_ospf_neighbors`、`get_services`、`list_commands`
+- **搭拓扑**：`build_topology`（一次建好整网）、`add_device`、`add_link`、
+  `auto_layout`、`move_device`、`rename_device`、`copy_device`、注释与撤销/重做
+- **下配置**：`run_cli`（在设备上逐行执行 CLI）、`set_interface`、
+  `set_pc_ip`、`set_pc_dhcp`、`pc_cmd`、`server_service`
+- **验证排障**：`ping_test`、`traceroute_test`、`verify_routing`、
+  `verify_vlan`、`ping_matrix`、`verify_all`、`check_goal`、`subnet_calc`
+- **实验与项目**：`list_labs`、`open_lab`、`check_lab`、项目打开/保存/
+  导入导出、快照创建/恢复、`get_config_diff`
+- **仿真与其它**：`send_pdu`、`sim_step`、`sim_run`、`screenshot_topology`、
+  `web_search`、设置读写、页面跳转
+
+典型用法：让它「搭一个三路由器加 VLAN 的拓扑并配通」，它会先建拓扑、
+排版、下发 CLI 配置，最后 ping 验证并汇报结果；或把实验报错发给它，
+它读当前拓扑与配置定位断点再修。
 
 ## 边界（诚实说明）
 
