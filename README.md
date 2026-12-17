@@ -53,6 +53,21 @@
 
 yue · 官方群 565310763
 
+## 引用与说明
+
+- 使用方式与界面布局模仿 Cisco Packet Tracer，设备图标为手绘的同类风格
+  矢量图，未使用思科的任何图片、素材或代码；Cisco、Packet Tracer、IOS
+  为思科的商标，本项目与思科无任何关系，非官方产品。
+- CLI 命令与输出格式模仿 Cisco IOS 的公开用法（命令名、模式、show 表格
+  样式），引擎为独立实现的教学模拟，不是 IOS 复刻。
+- 实验章节顺序与部分作业题型来自《计算机网络基础》课程内容。
+- AI 助手界面风格与作者的另一个项目 YuPy 保持一致；接口按 OpenAI 兼容
+  API 格式对接，供应商与密钥由用户自行配置。
+- AI 联网搜索调用 DuckDuckGo / 搜狗 / 必应的公开搜索页面；关于页头像
+  通过腾讯 QQ 头像服务（qlogo.cn）按 QQ 号拉取并本地缓存。
+- 无第三方代码库依赖：纯 Java + Android SDK 系统 API，Markdown 渲染、
+  JSON 解析、仿真引擎均为本项目自有实现。
+
 ## 协议
 
 MIT License，见 [LICENSE](LICENSE)。
