@@ -51,3 +51,7 @@
 ## 作者
 
 yue · 官方群 565310763
+
+## 协议
+
+MIT License，见 [LICENSE](LICENSE)。
