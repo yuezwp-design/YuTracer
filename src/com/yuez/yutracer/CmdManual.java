@@ -15,7 +15,7 @@ class CmdManual {
         a.add(new Entry("IOS基础","enable","enable","enable","用户模式 >","进入特权模式，提示符变 #。"));
         a.add(new Entry("IOS基础","configure terminal","configure terminal","conf t","特权模式 #","进入全局配置模式，可缩写 conf t。"));
         a.add(new Entry("IOS基础","hostname","hostname <名称>","hostname R1","全局配置","改设备名，提示符随之变化。"));
-        a.add(new Entry("IOS基础","show running-config","show running-config [interface <口>]","show run","任意模式","看当前生效配置；加 interface 只看该口。"));
+        a.add(new Entry("IOS基础","show running-config","show running-config [interface <接口>]","show run","任意模式","看当前生效配置；加 interface 只看该口。"));
         a.add(new Entry("IOS基础","copy running-config startup-config","copy running-config startup-config","copy run start","特权模式 #","保存配置到启动配置。"));
         a.add(new Entry("IOS基础","show version","show version","show version","任意模式","型号与模拟引擎版本。"));
         a.add(new Entry("IOS基础","banner motd","banner motd #<文本>#","banner motd #Welcome#","全局配置","登录横幅，进 running-config。"));
@@ -68,7 +68,7 @@ class CmdManual {
         a.add(new Entry("服务与安全","ip access-group","ip access-group <ACL> in|out","ip access-group 100 in","接口配置","把 ACL 挂到接口方向。"));
         a.add(new Entry("服务与安全","show access-lists","show access-lists","show access-lists","任意模式","ACL 条目一览。"));
         a.add(new Entry("服务与安全","ip nat inside/outside","ip nat inside / ip nat outside","ip nat inside","接口配置","标记 NAT 内/外接口。"));
-        a.add(new Entry("服务与安全","ip nat inside source","ip nat inside source list <ACL> interface <口> overload","ip nat inside source list 1 interface Gi0/1 overload","全局配置","PAT 地址转换上网。"));
+        a.add(new Entry("服务与安全","ip nat inside source","ip nat inside source list <ACL> interface <接口> overload","ip nat inside source list 1 interface Gi0/1 overload","全局配置","PAT 地址转换上网。"));
         a.add(new Entry("服务与安全","ip dhcp pool","ip dhcp pool <名> / network / default-router / dns-server","ip dhcp pool LAN","全局配置","DHCP 地址池。"));
         a.add(new Entry("服务与安全","ip dhcp excluded-address","ip dhcp excluded-address <起> <止>","ip dhcp excluded-address 192.168.1.1 192.168.1.10","全局配置","排除不分配的地址。"));
         a.add(new Entry("服务与安全","show ip dhcp binding","show ip dhcp binding","show ip dhcp binding","任意模式","已分配地址绑定表。"));

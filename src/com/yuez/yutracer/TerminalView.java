@@ -28,8 +28,27 @@ public class TerminalView extends TextView {
     GestureDetector gestures;
     final Handler blink=new Handler(Looper.getMainLooper());
     final Runnable blinkRun=new Runnable(){public void run(){
-        cursorOn=!cursorOn;refresh();
+        cursorOn=!cursorOn;updateCursorSpan();
         blink.postDelayed(this,530);}};
+    // Blink mutates only cursor spans: no full re-layout, and it
+    // never fires onChanged, so scrollback is not yanked to bottom.
+    void updateCursorSpan(){
+        CharSequence cs=getText();
+        if(!(cs instanceof Spannable)){refresh();return;}
+        Spannable sp=(Spannable)cs;
+        for(BackgroundColorSpan x:sp.getSpans(0,sp.length(),BackgroundColorSpan.class))
+            sp.removeSpan(x);
+        for(ForegroundColorSpan x:sp.getSpans(0,sp.length(),ForegroundColorSpan.class))
+            sp.removeSpan(x);
+        String txt=core.renderText();
+        if(txt.length()!=sp.length()){refresh();return;}
+        int ci=Math.min(core.cursorIndex(),txt.length()-1);
+        if(cursorOn&&!selectMode&&ci>=0){
+            sp.setSpan(new BackgroundColorSpan(0xFFB9D6F2),ci,ci+1,
+                Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            sp.setSpan(new ForegroundColorSpan(0xFF000000),ci,ci+1,
+                Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);}
+        invalidate();}
 
     public TerminalView(Context ctx){
         super(ctx);

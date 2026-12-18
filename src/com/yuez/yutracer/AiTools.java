@@ -16,6 +16,11 @@ class AiTools {
     static void resetCliSessions(){CLI_SESSIONS.clear();
         PcCmd.CLI_SESSIONS.clear();PcCmd.FTP_SESSIONS.clear();
         PcCmd.SSH_PENDING.clear();PcCmd.exited=false;}
+    // Project switch: undo/snapshots/sessions belong to the old
+    // project and must never restore into / mutate the new one.
+    static void resetProjectState(){
+        UNDO.clear();REDO.clear();SNAPSHOTS.clear();
+        CHANGE_LOG.clear();CHANGE_LOG_DROPPED=0;resetCliSessions();}
     static final ArrayList<String> REDO=new ArrayList<String>();
     static final java.util.HashSet<String> MUTATING=new java.util.HashSet<String>(
         java.util.Arrays.asList("run_cli","add_device","remove_device","add_link",
@@ -165,6 +170,14 @@ class AiTools {
                 ||msg.contains("General failure")))ok=false;
         ArrayList<String> warnings=new ArrayList<String>();
         String data="{}";
+        if(isHostTool(name)){
+            boolean hostMutating=name.equals("open_lab")||name.equals("reset_lab")
+                ||name.equals("open_project")||name.equals("import_project")
+                ||name.equals("delete_project")||name.equals("save_project_as")
+                ||name.equals("export_project")||name.equals("send_pdu")
+                ||name.equals("select_device")||name.equals("set_setting");
+            data="{\"applied\":"+(ok&&hostMutating)
+                +",\"host\":true}";}
         if(mutating){
             boolean changed=!Json.projectToJson(p).equals(before);
             boolean applied=ok&&changed;
@@ -209,6 +222,7 @@ class AiTools {
                 sb.append(e.getKey()).append("=").append(e.getValue());}
             detail=sb.toString();}
         detail=detail.replace("\n"," ; ");
+        detail=detail.replaceAll("(?i)([\\w-]*(?:password|secret|api[-_]?key|token|community|pre-shared-key)[\\w-]*)(\\s*=\\s*|\\s+)\\S+","$1$2***");
         if(detail.length()>160)detail=detail.substring(0,160)+"…";
         boolean dry=boolArg(a,"dry_run",false)||"dry_run".equals(AiCore.arg(a,"mode"));
         String tag=dry?" [dry_run 预演]":(!ok?" [失败/被拒]":"");
@@ -278,7 +292,9 @@ class AiTools {
                 p.notes.add(new Note(p.nextId++,t,220+p.notes.size()*30,160));
                 return "已添加注释「"+t+"」。";}
             if(name.equals("remove_note")){
-                String t=AiCore.arg(a,"text");Note f=null;
+                String t=AiCore.arg(a,"text");
+                if(t.length()==0)return "错误：text 为空，未删除任何注释";
+                Note f=null;
                 for(Note n:p.notes)if(n.text.contains(t))f=n;
                 if(f==null)return "错误：找不到含「"+t+"」的注释";
                 p.notes.remove(f);return "已删除注释「"+f.text+"」。";}
@@ -326,6 +342,7 @@ class AiTools {
             if(name.equals("quiz_state")){
                 String q=AiCore.arg(a,"lab");
                 if(q.length()==0)q=curLabTitle;
+                if(q.length()==0)return "错误：未指定实验且当前没有打开实验";
                 Lab lab=null;
                 for(Lab l:Labs.allLabs())
                     if(l.title.equals(q)||l.id.equals(q)||l.title.contains(q)){lab=l;break;}
@@ -494,6 +511,9 @@ class AiTools {
     String checkLab(Map<String,Object> a){
         String q=AiCore.arg(a,"lab");
         if(q.length()==0)q=curLabTitle;
+        if(q.length()==0)return "\u0001"+envelope(false,
+            "{\"status\":\"unchecked\",\"checked\":false}",
+            "错误：未指定实验且当前没有打开实验，未检查",null,"LAB_NOT_FOUND");
         Lab lab=null;
         for(Lab l:Labs.allLabs())
             if(l.title.equals(q)||l.id.equals(q)||l.title.contains(q)){lab=l;break;}
@@ -566,29 +586,72 @@ class AiTools {
         Object devsObj=a.get("devices");
         if(!(devsObj instanceof List)||((List<?>)devsObj).isEmpty())
             return "错误：devices 必须是非空数组，如 [{\"type\":\"router\",\"name\":\"R1\"}]";
-        if(boolArg(a,"clear",false)){
+        boolean clear=boolArg(a,"clear",false);
+        // Validate the whole batch BEFORE clearing/mutating, so a
+        // bad entry never destroys the existing topology.
+        java.util.HashSet<String> batchNames=new java.util.HashSet<String>();
+        for(Object o:(List<?>)devsObj){
+            if(!(o instanceof Map))return "错误：devices 条目必须是对象，未修改拓扑";
+            Map<String,Object> m=Json.map(o);
+            String type=AiCore.arg(m,"type").toLowerCase();
+            DevType t=parseType(type);
+            if(t==null)return "错误：type「"+type+"」不合法，未修改拓扑";
+            String model=AiCore.arg(m,"model");
+            if(model.length()>0&&!Device.validModel(t,model))
+                return "错误：型号「"+model+"」不合法，未修改拓扑";
+            String name=AiCore.arg(m,"name");
+            if(name.length()>0){
+                if(!batchNames.add(name.toLowerCase()))
+                    return "错误：设备名「"+name+"」在批次内重复，未修改拓扑";
+                if(!clear&&p.devByName(name)!=null)
+                    return "错误：设备名「"+name+"」已存在，未修改拓扑";}}
+        Object linksObj=a.get("links");
+        if(linksObj!=null&&!(linksObj instanceof List))
+            return "错误：links 必须是数组，未修改拓扑";
+        if(linksObj instanceof List)for(Object o:(List<?>)linksObj){
+            if(!(o instanceof Map))return "错误：links 条目必须是对象，未修改拓扑";
+            Map<String,Object> m=Json.map(o);
+            for(String k:new String[]{"a","b"}){
+                String n=AiCore.arg(m,k);
+                if(n.length()==0)return "错误：links 条目缺少 "+k+"，未修改拓扑";
+                boolean known=batchNames.contains(n.toLowerCase())
+                    ||(!clear&&p.devByName(n)!=null);
+                if(!known)return "错误：连线端点「"+n
+                    +"」不在本批次设备中（请给设备填 name），未修改拓扑";}}
+        String originalJson=Json.projectToJson(p);
+        if(clear){
             p.devices.clear();p.links.clear();p.notes.clear();
             p.shapes.clear();p.pdus.clear();resetCliSessions();}
         StringBuilder out=new StringBuilder();
         ArrayList<Device> added=new ArrayList<Device>();
+        int devFail=0;
         for(Object o:(List<?>)devsObj){
-            if(!(o instanceof Map)){out.append("跳过无效设备条目 ").append(o).append("\n");continue;}
             Map<String,Object> m=Json.map(o);
+            int beforeCount=p.devices.size();
             String r=addDevice(m);
             out.append(r).append("\n");
-            Device d=p.devByName(AiCore.arg(m,"name"));
-            if(d!=null)added.add(d);
+            if(p.devices.size()>beforeCount)added.add(p.devices.get(p.devices.size()-1));
+            else devFail++;
         }
-        Object linksObj=a.get("links");
-        int linked=0;
+        int linked=0,linkFail=0;
         if(linksObj instanceof List)for(Object o:(List<?>)linksObj){
-            if(!(o instanceof Map))continue;
-            out.append(addLink(Json.map(o))).append("\n");linked++;}
+            String r=addLink(Json.map(o));
+            out.append(r).append("\n");
+            if(r.startsWith("已连线"))linked++;else linkFail++;}
         boolean anyDown=false;
         for(Device d:added)for(Iface f:d.ifaces)
             if(f.parent.length()==0&&!f.up&&p.linkOf(d.id,f.name)!=null)anyDown=true;
         if(anyDown)out.append("提示：路由器接口默认 shutdown，连线口未开启前链路不通；"
             +"用 run_cli 逐台 interface <口> + ip address + no shutdown 配置后再 verify_all。\n");
+        int wantDev=((List<?>)devsObj).size();
+        int wantLink=linksObj instanceof List?((List<?>)linksObj).size():0;
+        if(devFail>0||linkFail>0){
+            out.append("搭建部分失败：设备 ").append(added.size()).append("/").append(wantDev)
+               .append("，连线 ").append(linked).append("/").append(wantLink)
+               .append("。当前拓扑：\n").append(AiCore.topologySummary(p));
+            restore(originalJson);resetCliSessions();
+            return "错误："+out.toString()
+                +"\n已回滚：原拓扑完整恢复，未保留部分搭建结果。";}
         out.append("搭建完成：新增 ").append(added.size()).append(" 台设备、")
            .append(linked).append(" 条连线。当前拓扑：\n")
            .append(AiCore.topologySummary(p));
@@ -691,19 +754,25 @@ class AiTools {
         Device d=need(AiCore.arg(a,"device"));
         if(!d.isEnd())return "错误："+d.name+" 不是终端设备，路由器/交换机请用 run_cli 配接口 IP";
         String ip=AiCore.arg(a,"ip");
-        if(!Ip.valid(ip))return "错误：IP「"+ip+"」不合法";
+        if(!Ip.valid(ip))return "错误：IP「"+ip+"」不合法，未写入";
         String mask=AiCore.arg(a,"mask");
         if(mask.length()==0)mask="255.255.255.0";
-        {String he=Ip.hostError(ip,mask);if(he.length()>0)return "错误："+he+"，未写入";}
+        String he=Ip.hostError(ip,mask);
+        if(he.length()>0)return "错误："+he+"，未写入";
+        String gw=AiCore.arg(a,"gateway");
+        if(gw.length()>0){
+            if(!Ip.valid(gw))return "错误：网关「"+gw+"」不合法，未写入";
+            if(!Ip.inSubnet(gw,ip,mask))return "错误：网关 "+gw+" 与本机 "+ip+"/"+Ip.prefixLen(mask)+" 不在同一网段，未写入";}
+        String dns=AiCore.arg(a,"dns");
+        if(dns.length()>0&&!Ip.valid(dns)
+            &&!dns.matches("[A-Za-z0-9][A-Za-z0-9.-]*"))
+            return "错误：DNS「"+dns+"」不合法，未写入";
         Iface f=d.iface("FastEthernet0");
         if(f==null)f=d.ifaces.get(0);
         f.ip=ip;f.mask=mask;f.up=true;
         d.pcMode="static";
-        String gw=AiCore.arg(a,"gateway");
-        if(gw.length()>0){if(!Ip.valid(gw))return "错误：网关「"+gw+"」不合法";
-            if(!Ip.inSubnet(gw,ip,mask))return "错误：网关 "+gw+" 与本机 "+ip+"/"+Ip.prefixLen(mask)+" 不在同一网段，未写入";
-            d.gateway=gw;}
-        String dns=AiCore.arg(a,"dns");if(dns.length()>0)d.dns=dns;
+        if(gw.length()>0)d.gateway=gw;
+        if(dns.length()>0)d.dns=dns;
         return "已设置 "+d.name+" IP="+ip+"/"+Ip.prefixLen(mask)
             +(d.gateway.length()>0?" 网关="+d.gateway:"")
             +(d.dns.length()>0?" DNS="+d.dns:"")+"。";
@@ -711,9 +780,18 @@ class AiTools {
 
     double numArg(Map<String,Object> a,String k,double def){
         Object o=a.get(k);
-        if(o instanceof Number)return ((Number)o).doubleValue();
-        try{return Double.parseDouble(String.valueOf(o));}catch(Exception e){return def;}
+        double v;
+        if(o instanceof Number)v=((Number)o).doubleValue();
+        else try{v=Double.parseDouble(String.valueOf(o));}catch(Exception e){return def;}
+        return Double.isNaN(v)||Double.isInfinite(v)?def:v;
     }
+    Boolean boolArgStrict(Map<String,Object> a,String k){
+        Object o=a.get(k);if(o==null)return null;
+        if(o instanceof Boolean)return (Boolean)o;
+        String v=o.toString().trim().toLowerCase();
+        if(v.equals("true")||v.equals("1")||v.equals("on")||v.equals("开"))return Boolean.TRUE;
+        if(v.equals("false")||v.equals("0")||v.equals("off")||v.equals("关"))return Boolean.FALSE;
+        return null;}
     boolean boolArg(Map<String,Object> a,String k,boolean def){
         Object o=a.get(k);
         if(o instanceof Boolean)return (Boolean)o;
@@ -744,7 +822,9 @@ class AiTools {
         Device d=need(AiCore.arg(a,"device"));
         if(d.type!=DevType.SERVER)return "错误："+d.name+" 不是服务器";
         String svc=AiCore.arg(a,"service").toLowerCase();
-        boolean on=boolArg(a,"on",true);
+        Boolean onB=a.containsKey("on")?boolArgStrict(a,"on"):Boolean.TRUE;
+        if(onB==null)return "错误：on 必须是 true/false，收到「"+AiCore.arg(a,"on")+"」，未修改";
+        boolean on=onB;
         String val=AiCore.arg(a,"value");
         if(svc.equals("web")){d.httpOn=on;if(val.length()>0)d.httpText=val;}
         else if(svc.equals("dns")){d.dnsOn=on;
@@ -979,10 +1059,10 @@ class AiTools {
             "VLAN 验证：\n✗ 画布为空（0 台设备）",null,"EMPTY");
         ArrayList<Device> switches=new ArrayList<Device>();
         for(Device d:p.devices)if(d.type==DevType.SWITCH)switches.add(d);
-        if(switches.isEmpty())return "\u0001"+envelope(true,
-            "{\"problems\":0,\"warnings\":0,\"info\":1,\"status\":\"not_applicable\"}",
-            "VLAN 验证：\nℹ 不适用：拓扑中没有交换机，本项未验证 VLAN 隔离",
-            null,"");
+        if(switches.isEmpty())return "\u0001"+envelope(false,
+            "{\"problems\":0,\"warnings\":0,\"info\":1,\"status\":\"not_applicable\",\"checked\":false}",
+            "VLAN 验证：\nℹ 不适用：拓扑中没有交换机，VLAN 隔离未验证（未验证不算通过）",
+            null,"NOT_APPLICABLE");
         ArrayList<String> problems=new ArrayList<String>();
         ArrayList<String> vwarnings=new ArrayList<String>();
         ArrayList<String> vinfo=new ArrayList<String>();
@@ -1251,7 +1331,7 @@ class AiTools {
         else if(!vwarnings.isEmpty()){status="fail";vok=false;
             msg.append("⚠ 有 ").append(vwarnings.size())
                .append(" 条 VLAN 警告（未通过：警告不算通过）\n");}
-        else if(!anyDivision){status="not_verified";vok=true;
+        else if(!anyDivision){status="not_verified";vok=false;
             msg.append("ℹ 未划分 VLAN，本项未验证隔离（不报“未发现问题”；连通性由 ping_matrix 判定）\n");}
         else{status="pass";vok=true;msg.append("✓ 未发现 VLAN 问题\n");}
         return "\u0001"+envelope(vok,
@@ -1259,41 +1339,80 @@ class AiTools {
             +",\"info\":"+vinfo.size()+",\"status\":"+Json.q(status)+"}",
             msg.toString().trim(),vwarnings,
             vok?"":(problems.isEmpty()?"VLAN_WARNING":"VLAN_PROBLEM"));}
+    int endAccessVlan(Device pc){
+        ArrayDeque<Device> qq=new ArrayDeque<Device>();
+        HashSet<Integer> seen=new HashSet<Integer>();
+        qq.add(pc);seen.add(pc.id);
+        while(!qq.isEmpty()){
+            Device cur=qq.poll();
+            for(Link l:p.links){
+                int oid=l.aDev==cur.id?l.bDev:(l.bDev==cur.id?l.aDev:-1);
+                if(oid<0||seen.contains(oid))continue;
+                String oif=l.aDev==cur.id?l.bIf:l.aIf;
+                Device other=p.dev(oid);if(other==null)continue;
+                Iface of=other.iface(oif);if(of==null)continue;
+                if(other.type==DevType.SWITCH&&!of.routed
+                        &&!"trunk".equals(of.swMode))return of.accessVlan;
+                if(other.type==DevType.HUB){seen.add(oid);qq.add(other);}}}
+        return -1;}
     String pingMatrix(){
         Engine e=new Engine(p);
         ArrayList<Device> ends=new ArrayList<Device>();
-        for(Device d:p.devices)if(d.isEnd()&&d.firstIpIface()!=null)ends.add(d);
+        ArrayList<Device> noIp=new ArrayList<Device>();
+        for(Device d:p.devices)if(d.isEnd()){
+            if(d.firstIpIface()!=null)ends.add(d);else noIp.add(d);}
         StringBuilder msg=new StringBuilder("Ping 矩阵（终端互 ping）：\n");
-        int ok=0,total=0;
+        int ok=0,total=0,isolated=0;
         StringBuilder cells=new StringBuilder("[");
         boolean first=true;
+        for(Device d:noIp){total++;
+            msg.append(d.name).append("：✗ 未配置 IP，未验证连通性\n");
+            if(!first)cells.append(",");first=false;
+            cells.append("{\"src\":").append(Json.q(d.name))
+                 .append(",\"dst\":\"\",\"ok\":false,\"reason\":\"no-ip\"}");}
         for(Device s:ends)for(Device t:ends){
             if(s==t)continue;
             total++;
             SimResult r=e.ping(s,t.firstIpIface().ip);
+            int sv=endAccessVlan(s),tv=endAccessVlan(t);
+            boolean expectIso=!r.ok&&sv>0&&tv>0&&sv!=tv;
             if(r.ok)ok++;
+            else if(expectIso){ok++;isolated++;}
             msg.append(s.name).append(" -> ").append(t.name).append("：")
-               .append(r.ok?"通":"不通");
-            if(!r.ok)msg.append("（").append(r.reason).append("）");
+               .append(r.ok?"通":expectIso?"不通（VLAN "+sv+"/"+tv+" 预期隔离）":"不通");
+            if(!r.ok&&!expectIso)msg.append("（").append(r.reason).append("）");
             msg.append("\n");
             if(!first)cells.append(",");first=false;
             cells.append("{\"src\":").append(Json.q(s.name))
                  .append(",\"dst\":").append(Json.q(t.name))
-                 .append(",\"ok\":").append(r.ok).append("}");}
+                 .append(",\"ok\":").append(r.ok)
+                 .append(",\"expected_isolation\":").append(expectIso).append("}");}
         cells.append("]");
-        if(total==0)msg.append("✗ 没有已配 IP 的终端，无可验证连通性（空拓扑/未配 IP 不能算通过）");
-        else msg.append("连通 ").append(ok).append("/").append(total);
-        return "\u0001"+envelope(total>0&&ok==total,
-            "{\"ok_count\":"+ok+",\"total\":"+total+",\"cells\":"+cells+"}",
-            msg.toString().trim(),null,(total>0&&ok==total)?"":"PING_MATRIX_FAIL");}
+        String status;
+        if(total==0){status="not_verified";
+            msg.append("✗ 没有可互 ping 的终端对（少于 2 台已配 IP 终端），连通性未验证");}
+        else{status=ok==total?"pass":"fail";
+            msg.append("连通/预期隔离 ").append(ok).append("/").append(total)
+               .append(isolated>0?"（含预期隔离 "+isolated+" 对）":"");}
+        boolean vok=status.equals("pass");
+        return "\u0001"+envelope(vok,
+            "{\"ok_count\":"+ok+",\"total\":"+total
+            +",\"isolated\":"+isolated+",\"status\":"+Json.q(status)
+            +",\"cells\":"+cells+"}",
+            msg.toString().trim(),null,vok?"":"PING_MATRIX_FAIL");}
     String verifyAll(Map<String,Object> a){
         if(p.devices.isEmpty())return "\u0001"+envelope(false,
             "{\"all_ok\":false,\"devices\":0}",
             "全面验证：未通过\n✗ 画布为空（0 台设备），空拓扑不能算验证通过，先搭建拓扑再 verify_all",
             null,"EMPTY");
         String r1=verifyRouting(a),r2=verifyVlan(),r3=pingMatrix();
-        boolean ok=topOk(r1)&&topOk(r2)&&topOk(r3);
-        String msg="全面验证："+(ok?"全部通过":"发现问题，见下")+"\n\n"
+        // not_applicable / not_verified items are reported but do
+        // not fail the aggregate (and never count as passed either).
+        boolean ok=topOk(r1)
+            &&(topOk(r2)||r2.contains("\"status\":\"not_applicable\"")
+                ||r2.contains("\"status\":\"not_verified\""))
+            &&topOk(r3); // ping 未验证（无终端对）不算全面通过
+        String msg="全面验证："+(ok?"通过（不适用/未验证项已标注，不计通过）":"发现问题，见下")+"\n\n"
             +extractMessage(r1)+"\n\n"+extractMessage(r2)+"\n\n"+extractMessage(r3);
         return "\u0001"+envelope(ok,"{\"all_ok\":"+ok+"}",msg,null,
             ok?"":"VERIFY_FAILED");}

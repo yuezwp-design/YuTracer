@@ -1008,9 +1008,14 @@ class AiCore {
         Collections.sort(out);
         return out;
     }
+    // null = arguments JSON damaged: caller must refuse to run the
+    // tool instead of silently treating it as no-args (a no-arg
+    // destructive tool like clear_canvas would otherwise execute)
     static Map<String,Object> parseArgs(String argsJson){
-        try{return Json.map(new Json.P(argsJson==null||argsJson.trim().length()==0?"{}":argsJson).val());}
-        catch(Exception e){return new LinkedHashMap<String,Object>();}
+        try{Json.P pp=new Json.P(argsJson==null||argsJson.trim().length()==0?"{}":argsJson);
+            pp.strict=true;Object o=pp.val();
+            return o instanceof Map?Json.map(o):null;}
+        catch(Exception e){return null;}
     }
     static String arg(Map<String,Object> a,String k){
         Object o=a.get(k);return o==null?"":o.toString().trim();
@@ -1214,8 +1219,8 @@ class AiCore {
                 if(e.getValue() instanceof Number)
                     p.modelCtx.put(e.getKey(),migrateContextLength(
                         ((Number)e.getValue()).intValue()));
-            for(Object mo:Json.list(m.get("fav")))p.favModels.add(mo.toString());
-            for(Object mo:Json.list(m.get("models")))p.models.add(mo.toString());
+            for(Object mo:Json.list(m.get("fav")))if(mo!=null&&!p.favModels.contains(mo.toString()))p.favModels.add(mo.toString());
+            for(Object mo:Json.list(m.get("models")))if(mo!=null&&mo.toString().trim().length()>0&&!p.models.contains(mo.toString()))p.models.add(mo.toString());
             if(p.id.length()==0)p.id="p"+System.nanoTime()+out.size();
             out.add(p);}}catch(Exception e){}
         return out;

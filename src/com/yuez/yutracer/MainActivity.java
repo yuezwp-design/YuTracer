@@ -47,7 +47,7 @@ public class MainActivity extends Activity {
         java.util.Arrays.asList("ARP","ICMP","TCP","UDP","DHCP","DNS","HTTP"));
     Device simSrc=null,simDst=null; String simProto="ICMP"; int simPort=0;
     int cpduFirst=-1;
-    String curLabTitle=""; int physLevel=2; String configSel="全局设置";
+    String curLabTitle=""; String settingsCat=""; int physLevel=2; String configSel="全局设置";
     Placement placement=new Placement(); boolean trayExpanded=true;
     LinearLayout hintPanel; String statusMsg=""; long statusUntil=0;
     View trayView; // v2.0: auto-collapse while sim/PDU panel open
@@ -276,7 +276,9 @@ public class MainActivity extends Activity {
     RippleDrawable circleRipple(){
         return new RippleDrawable(ColorStateList.valueOf(accentSoft),null,roundPill(0xFFFFFFFF,0));}
     TextView tv(String s,float sp,int color,boolean bold){
-        TextView t=new TextView(this);t.setText(s);t.setTextSize(UiTokens.fontFor(sp)*uiFontScale);t.setTextColor(color);
+        TextView t=new TextView(this);t.setText(s);float fs=UiTokens.fontFor(sp)*uiFontScale;
+        if(sp<=16)fs=Math.min(16f,fs);
+        t.setTextSize(Math.max(11f,fs));t.setTextColor(color);
         if(bold)t.setTypeface(Typeface.DEFAULT_BOLD);t.setLineSpacing(0,1.15f);
         t.setIncludeFontPadding(false);return t;}
     float screenDpW(){return getResources().getDisplayMetrics().widthPixels
@@ -292,7 +294,9 @@ public class MainActivity extends Activity {
         float tw=t.getPaint().measureText(t.getText().toString())/den;
         if(tw>availDp&&tw>0){
             float cur=t.getTextSize()/scaled;
-            float next=Math.max(floorSp,cur*availDp/tw);
+            float fs=getResources().getConfiguration().fontScale;
+            float effFloor=floorSp;
+            float next=Math.max(effFloor,cur*availDp/tw);
             t.setTextSize(next);
             tw=t.getPaint().measureText(t.getText().toString())/den;}
         if(tw>availDp){t.setSingleLine(false);t.setMaxLines(2);}
@@ -301,7 +305,7 @@ public class MainActivity extends Activity {
         t.setEllipsize(null);t.setSingleLine(false);t.setMaxLines(lines);
         return t;}
     Button btn(String s,boolean primary){ // YuPy Ui.button exact
-        Button b=new Button(this);b.setText(s);b.setTextSize(14*uiFontScale);b.setAllCaps(false);
+        Button b=new Button(this);b.setText(s);b.setTextSize(Math.max(11f,Math.min(16f,14*uiFontScale)));b.setAllCaps(false);
         b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setSingleLine(false);b.setMaxLines(2);b.setEllipsize(null);
         b.setMinWidth(0);b.setMinimumWidth(0);
@@ -315,10 +319,10 @@ public class MainActivity extends Activity {
         b.setLayoutParams(lp);return b;}
     // compact toolbar button (PT top bar), no giant pill
     Button toolBtn(String s,boolean primary){
-        Button b=btn(s,primary);b.setTextSize(13);
+        Button b=btn(s,primary);b.setTextSize(Math.max(11f,13*uiFontScale));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,dp(40));lp.setMargins(dp(2),0,dp(2),0);
-        b.setLayoutParams(lp);b.setPadding(dp(10),0,dp(10),0);return b;}
+        b.setLayoutParams(lp);b.setPadding(dp(10),0,dp(10),0);b.setMinWidth(dp(44));return b;}
     // add button with equal weight so a row always fits phone width
     void addWeighted(LinearLayout row,Button b){addWeighted(row,b,40);}
     void addWeighted(LinearLayout row,Button b,int heightDp){
@@ -338,26 +342,53 @@ public class MainActivity extends Activity {
         sw.setThumbTintList(new ColorStateList(st,
             new int[]{0xFFFFFFFF,0xFFFFFFFF}));
         sw.setTrackTintList(new ColorStateList(st,
-            new int[]{accent,border}));
+            new int[]{accentFill,dark?0xFF64748C:0xFF64748C}));
         return sw;}
     View divider(){View v=new View(this);v.setBackgroundColor(border);
         v.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(1)));return v;}
     View spacerW(int w){View v=new View(this);
         v.setLayoutParams(new LinearLayout.LayoutParams(dp(w),1));return v;}
     EditText input(String hint,String value){
-        EditText e=new EditText(this);e.setHint(hint);e.setText(value);e.setTextSize(14*uiFontScale);
+        EditText e=new EditText(this);e.setHint(hint);e.setText(value);e.setTextSize(Math.max(11f,Math.min(16f,14*uiFontScale)));
         // draft-bound: rebuilds/tab switches never eat typed text.
         // key = page|hint|initial value, so a saved form (new value)
         // starts clean while an unsaved one restores. Secrets excluded.
+        String hl0=hint.toLowerCase();
         if(hint.indexOf("密钥")<0&&hint.indexOf("密码")<0
-            &&!hint.startsWith("sk-"))
+            &&!hint.startsWith("sk-")&&!hint.startsWith("搜索")
+            &&hl0.indexOf("secret")<0&&hl0.indexOf("token")<0
+            &&hl0.indexOf("api key")<0)
             bindDraft(e,"in2:"+draftScope+"|"+page+"|"+hint+"|"+value);
-        e.setTextColor(text);e.setHintTextColor(dark?0xFF718096:0xFF9AA6B5);e.setSingleLine(true);
+        e.setTextColor(text);e.setHintTextColor(dark?0xFFA7B4C6:0xFF5F6B7A);e.setSingleLine(true);
         e.setIncludeFontPadding(false);
-        e.setBackground(round(bg,12,border));
+        String hl=hint.toLowerCase();
+        if(hint.contains("密码"))
+            e.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                |android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        else if(hl.contains("http")||hl.contains("url")||hint.contains("地址（Base"))
+            e.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                |android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        else if(hint.contains("邮箱")||hl.contains("mail"))
+            e.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                |android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        else if(hint.startsWith("如 192")||hint.startsWith("如 255")
+                ||hint.contains("IP")||hint.contains("掩码"))
+            e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
+                |android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        e.setBackground(round(surface,12,border));
+        e.setOnFocusChangeListener((v,has)->e.setBackground(
+            round(surface,12,has?accent:border)));
         e.setPadding(dp(12),0,dp(12),0);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,dp(40));lp.setMargins(0,0,0,0);
+        e.setLayoutParams(lp);return e;}
+    EditText multiInput(EditText e,int lines){
+        e.setSingleLine(false);e.setMinLines(lines);e.setMaxLines(8);
+        e.setGravity(Gravity.TOP|Gravity.START);
+        e.setPadding(dp(12),dp(9),dp(12),dp(9));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT);
         e.setLayoutParams(lp);return e;}
     LinearLayout col(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
     LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.HORIZONTAL);
@@ -372,7 +403,7 @@ public class MainActivity extends Activity {
             ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(0,0,0,0);l.setLayoutParams(lp);return l;}
     TextView groupTitle(String label){
-        TextView t=tv(label,12,muted,true);
+        TextView t=tv(label,12,accent,true);
         t.setPadding(dp(2),dp(4),0,dp(2));return t;}
     View topBar(String title,String backPage,View... actions){
         LinearLayout wrap=col();
@@ -394,15 +425,64 @@ public class MainActivity extends Activity {
         wrap.addView(bar);wrap.addView(divider());
         return wrap;
     }
+    String lastAnimPage="";
+    boolean animOff(){
+        try{return android.provider.Settings.Global.getFloat(
+            getContentResolver(),
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,1f)==0f;
+        }catch(Exception e){return false;}}
+    // unified motion: 200ms decelerate fade+rise for pages,
+    // 220ms slide-up for bottom sheets; system animator-off respected.
+    void animPageIn(View content){
+        if(animOff()||page.equals(lastAnimPage))return;
+        content.setAlpha(0f);content.setTranslationY(dp(10));
+        content.animate().alpha(1f).translationY(0).setDuration(200)
+            .setInterpolator(new android.view.animation.DecelerateInterpolator())
+            .start();}
+    void animSheetIn(View box){
+        if(animOff())return;
+        box.setAlpha(0.6f);box.setTranslationY(dp(48));
+        box.animate().alpha(1f).translationY(0).setDuration(220)
+            .setInterpolator(new android.view.animation.DecelerateInterpolator())
+            .start();}
+    int lastBottomInsetPx=0;
     void setRoot(View content){
         if(toolNavGuard)return; // tool must not rebuild current page
         drawerOverlay=null;drawerPanel=null;drawerScrim=null;drawerOpen=false;
-        FrameLayout root=new FrameLayout(this);root.setBackgroundColor(bg);root.addView(content);
-        setContentView(root);}
+        FrameLayout root=new FrameLayout(this);root.setBackgroundColor(bg);
+        root.addView(content,new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT));
+        // Safe area: keep bottom bars/inputs above gesture/nav bar
+        // and keyboard. Status bar inset is already applied by decor.
+        root.setPadding(0,0,0,lastBottomInsetPx+dp(6));
+        root.setOnApplyWindowInsetsListener((v,insets)->{
+            int nav=insets.getSystemWindowInsetBottom();
+            int ime=0;
+            if(android.os.Build.VERSION.SDK_INT>=30)
+                ime=insets.getInsets(
+                    android.view.WindowInsets.Type.ime()).bottom;
+            int bottom=Math.max(nav,ime);
+            if(bottom!=lastBottomInsetPx){
+                lastBottomInsetPx=bottom;
+                v.setPadding(0,0,0,bottom+dp(6));}
+            return insets;});
+        setContentView(root);root.requestApplyInsets();
+        animPageIn(content);lastAnimPage=page;}
+    final java.util.HashMap<String,Integer> scrollPos=
+        new java.util.HashMap<String,Integer>();
     ScrollView scroll(View inner){
         ScrollView s=new ScrollView(this);s.setFillViewport(true);
         s.setVerticalScrollBarEnabled(true);s.setScrollbarFadingEnabled(true);
-        s.addView(inner);return s;}
+        s.addView(inner);
+        // keep list position across same-page rebuilds (settings
+        // switches, model select, manual category chips)
+        final String key=page+"|"+draftScope;
+        Integer y=scrollPos.get(key);
+        if(y!=null&&y>0)s.post(()->s.scrollTo(0,y));
+        s.getViewTreeObserver().addOnScrollChangedListener(
+            ()->scrollPos.put(key,s.getScrollY()));
+        return s;}
     // Horizontal scroller that really flings: child must be wrap_content
     // width (never weighted/MATCH_PARENT, which kills horizontal scroll).
     HorizontalScrollView hScroll(View inner){
@@ -441,7 +521,7 @@ public class MainActivity extends Activity {
             iv.setLayoutParams(new LinearLayout.LayoutParams(dp(20),dp(20)));
             bar.addView(iv);bar.addView(spacerW(8));
             TextView t=tv(s,12.5f,text,false);
-            t.setMaxLines(2);t.setEllipsize(null);
+            t.setMaxLines(4);t.setEllipsize(null);
             t.setLayoutParams(new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT,1));
             bar.addView(t);
@@ -468,6 +548,7 @@ public class MainActivity extends Activity {
         if(toolNavGuard)return; // tools never navigate
         if(p.equals("home"))showCanvas();else if(p.equals("canvas"))showCanvas();
         else if(p.equals("labs"))showLabs();else if(p.equals("settings"))showSettings();
+        else if(p.equals("settingscat"))showSettingsCat(settingsCat);
         else if(p.equals("projects"))showProjects();
         else if(p.equals("physical"))showPhysical();
         else if(p.equals("picker"))showDevicePicker();
@@ -484,6 +565,11 @@ public class MainActivity extends Activity {
         else if(p.equals("aihistory"))showAiHistory();
         else if(p.equals("aitools"))showAiTools();
         else showCanvas();}
+    public void onConfigurationChanged(android.content.res.Configuration cfg){
+        super.onConfigurationChanged(cfg);
+        if(!themeMode.equals("system"))return;
+        boolean wasDark=dark;applyTheme();
+        if(wasDark!=dark&&!page.equals("ai"))go(page);}
     public void onBackPressed(){
         if(aiHistOverlay!=null){closeAiHistory();return;}
         if(drawerOpen){closeDrawer();return;}
@@ -505,12 +591,17 @@ public class MainActivity extends Activity {
         else if(page.equals("ai"))showCanvas();
         else if(page.equals("aiprovider"))showAiProviders();
         else if(page.equals("aihistory"))showAiChat("");
-        else if(page.equals("aiproviders")||page.equals("aiperm")
-            ||page.equals("aisystem")||page.equals("aimcp")
-            ||page.equals("aiext")||page.equals("aiassist")
-            ||page.equals("aiusage")||page.equals("aitools"))showSettings();
+        else if(page.equals("settingscat"))showSettings();
+        else if(page.equals("aiproviders"))showSettingsCat("aiprovider");
+        else if(page.equals("aiassist")||page.equals("aisystem"))
+            showSettingsCat("aichat");
+        else if(page.equals("aiext")||page.equals("aimcp"))
+            showSettingsCat("aiextmcp");
+        else if(page.equals("aiperm")||page.equals("aitools"))
+            showSettingsCat("aipermcat");
+        else if(page.equals("aiusage"))showSettingsCat("data");
         else if(page.equals("aitoollog"))showAiPerm();
-        else if(page.equals("selfcheck"))showSettings();
+        else if(page.equals("selfcheck"))showSettingsCat("about");
         else showCanvas();
     }
     public boolean dispatchTouchEvent(MotionEvent e){
@@ -632,6 +723,7 @@ public class MainActivity extends Activity {
             dlg.show();
             dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
+            animSheetIn(box);
         }else dlg.show();
         trackDialog(dlg);
         return dlg;
@@ -738,7 +830,7 @@ public class MainActivity extends Activity {
         cell.setBackground(new RippleDrawable(ColorStateList.valueOf(accentSoft),
             null,round(0xFFFFFFFF,12,0)));
         ToolIconView iv=new ToolIconView(this,icon,dark,en?accent:muted);
-        iv.setAlpha(en?1f:0.45f);
+        iv.setAlpha(en?1f:0.6f);
         LinearLayout.LayoutParams ivlp=new LinearLayout.LayoutParams(dp(22),dp(22));
         ivlp.gravity=Gravity.CENTER_HORIZONTAL;iv.setLayoutParams(ivlp);
         cell.addView(iv);
@@ -760,7 +852,7 @@ public class MainActivity extends Activity {
         r.setBackground(new RippleDrawable(ColorStateList.valueOf(accentSoft),
             null,round(0xFFFFFFFF,10,0)));
         ToolIconView iv=new ToolIconView(this,icon,dark,en?accent:muted);
-        iv.setAlpha(en?1f:0.45f);
+        iv.setAlpha(en?1f:0.6f);
         iv.setLayoutParams(new LinearLayout.LayoutParams(dp(20),dp(20)));
         r.addView(iv);
         TextView lb=tv(label,12.5f,en?text:muted,false);lb.setSingleLine(true);
@@ -770,7 +862,7 @@ public class MainActivity extends Activity {
             ViewGroup.LayoutParams.WRAP_CONTENT,1));
         r.addView(lb);
         if(chevron){ToolIconView ch=new ToolIconView(this,"chevron",dark,muted);
-            ch.setLayoutParams(new LinearLayout.LayoutParams(dp(20),dp(20)));
+            ch.setLayoutParams(new LinearLayout.LayoutParams(dp(UiTokens.CHEVRON_DP),dp(UiTokens.CHEVRON_DP)));
             r.addView(ch);}
         r.setLayoutParams(new LinearLayout.LayoutParams(0,
             ViewGroup.LayoutParams.WRAP_CONTENT,1));
@@ -826,7 +918,9 @@ public class MainActivity extends Activity {
             dlg.show();
             dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-            if(box.getHeight()>maxH)sv.getLayoutParams().height=maxH;
+            animSheetIn(box);
+            box.post(()->{if(box.getHeight()>maxH){
+                sv.getLayoutParams().height=maxH;sv.requestLayout();}});
         }else dlg.show();
     }
     // Bottom-sheet menu: grab handle, grouped compact rows (icon space +
@@ -846,7 +940,11 @@ public class MainActivity extends Activity {
             t.setPadding(dp(10),dp(6),dp(10),dp(2));panel.addView(t);
         }
         LinearLayout list=col();
-        ScrollView sc=new ScrollView(this);
+        final int menuMaxH=(int)(getResources().getDisplayMetrics().heightPixels*0.6f);
+        ScrollView sc=new ScrollView(this){
+            protected void onMeasure(int w,int h){
+                super.onMeasure(w,MeasureSpec.makeMeasureSpec(
+                    menuMaxH,MeasureSpec.AT_MOST));}};
         sc.setVerticalScrollBarEnabled(false);sc.addView(list);
         panel.addView(sc);
         int screenW=getResources().getDisplayMetrics().widthPixels;
@@ -854,14 +952,17 @@ public class MainActivity extends Activity {
         float dens=getResources().getDisplayMetrics().scaledDensity;
         int contentW=dp(150);
         for(String[] it:items){
-            paint.setTextSize(14*dens);
+            paint.setTextSize(14*dens*uiFontScale);
             int w=(int)paint.measureText(it[1]);
             if(it.length>2&&it[2].length()>0){
-                paint.setTextSize(12*dens);
+                paint.setTextSize(12*dens*uiFontScale);
                 w=Math.max(w,(int)paint.measureText(it[2]));}
             contentW=Math.max(contentW,w+dp(62));
         }
-        int width=Math.min(Math.min(dp(220),screenW-dp(24)),contentW);
+        int width=Math.min(Math.min(dp(280),screenW-dp(24)),contentW);
+        sc.setLayoutParams(new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT));
         PopupWindow popup=new PopupWindow(panel,width,
             ViewGroup.LayoutParams.WRAP_CONTENT,true);
         popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -876,7 +977,7 @@ public class MainActivity extends Activity {
             FrameLayout tile=new FrameLayout(this);
             ToolIconView iv=new ToolIconView(this,it[0],dark,
                 isDanger?danger:(dark?0xFFA8CCFF:0xFF1756C4));
-            iv.setLayoutParams(new FrameLayout.LayoutParams(dp(26),dp(26)));
+            {FrameLayout.LayoutParams tlp1=new FrameLayout.LayoutParams(dp(26),dp(26));tlp1.gravity=Gravity.CENTER;iv.setLayoutParams(tlp1);}
             tile.addView(iv);
             r.addView(tile,new LinearLayout.LayoutParams(dp(26),dp(26)));
             r.addView(spacerW(10));
@@ -922,7 +1023,7 @@ public class MainActivity extends Activity {
         FrameLayout tile=new FrameLayout(this);
         ToolIconView iv=new ToolIconView(this,icon,dark,
             dark?0xFFA8CCFF:0xFF1756C4);
-        iv.setLayoutParams(new FrameLayout.LayoutParams(dp(26),dp(26)));
+        {FrameLayout.LayoutParams tlp2=new FrameLayout.LayoutParams(dp(26),dp(26));tlp2.gravity=Gravity.CENTER;iv.setLayoutParams(tlp2);}
         tile.addView(iv);
         r.addView(tile,new LinearLayout.LayoutParams(dp(26),dp(26)));
         r.addView(spacerW(10));
@@ -937,7 +1038,7 @@ public class MainActivity extends Activity {
             ViewGroup.LayoutParams.WRAP_CONTENT,1));
         r.addView(tx);
         ToolIconView chev=new ToolIconView(this,"chevron",dark,muted);
-        chev.setLayoutParams(new LinearLayout.LayoutParams(dp(20),dp(20)));
+        chev.setLayoutParams(new LinearLayout.LayoutParams(dp(UiTokens.CHEVRON_DP),dp(UiTokens.CHEVRON_DP)));
         r.addView(chev);
         r.setOnClickListener(v->act.run());
         return r;
@@ -1032,6 +1133,7 @@ public class MainActivity extends Activity {
             dlg.show();
             dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
+            animSheetIn(box);
         }else dlg.show();
     }
     // Left drawer overlay (v1.9): scrim tap / swipe-left / back closes,
@@ -1053,7 +1155,7 @@ public class MainActivity extends Activity {
         LinearLayout head=col();head.setBackgroundColor(Color.TRANSPARENT);
         head.setPadding(dp(14),dp(12),dp(14),dp(8));
         LinearLayout hrow=row();
-        IconView appIcon=new IconView(this,DevType.ROUTER,false);
+        IconView appIcon=new IconView(this,DevType.ROUTER,dark);
         appIcon.setLayoutParams(new LinearLayout.LayoutParams(dp(30),dp(30)));
         hrow.addView(appIcon);
         LinearLayout ht=col();ht.setPadding(dp(10),0,0,0);
@@ -1133,7 +1235,7 @@ public class MainActivity extends Activity {
             ViewGroup.LayoutParams.MATCH_PARENT,0,1));
         box.addView(sv);
         box.addView(divider());
-        TextView foot=tv("YuTracer v3.0.3 · 计算机网络基础",11f,muted,false);
+        TextView foot=tv("YuTracer v3.0.5 · 计算机网络基础",11f,muted,false);
         foot.setPadding(dp(14),dp(8),dp(16),dp(10));box.addView(foot);
         int w=Math.min((int)(getResources().getDisplayMetrics().widthPixels*0.72f),dp(280));
         FrameLayout.LayoutParams blp=new FrameLayout.LayoutParams(w,
@@ -1163,8 +1265,10 @@ public class MainActivity extends Activity {
         bar.addView(ham);
         TextView t=tv(title,UiTokens.TITLE_SP,text,true);
         t.setSingleLine(true);t.setEllipsize(null);
-        fitLabelFloor(t,Math.max(120,screenDpW()-(back?64:128)),12f);
-        t.setPadding(dp(4),0,dp(4),0);
+        fitLabelFloor(t,Math.max(90,screenDpW()-(40+(back?0:40)+(overflow!=null?40:0)+16)),11f);
+        t.setSingleLine(true);t.setMaxLines(1);
+        t.setPadding(dp(4),0,dp(4),0);t.setMinimumHeight(dp(40));
+        t.setGravity(Gravity.CENTER_VERTICAL);
         if(title.length()>12)t.setOnClickListener(v->
             infoDialog("标题",title));
         t.setLayoutParams(new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
@@ -1293,14 +1397,17 @@ public class MainActivity extends Activity {
         root.addView(btns);
         setRoot(root);
     }
+    void projectSwitchCleanup(){
+        AiTools.resetProjectState();
+        dialogDev=null;pcDev=null;devTab="命令行";configSel="全局设置";}
     void newProjectDialog(){
         inputDialog("新建项目","项目名称","未命名项目",name->{
             project=new Project();project.name=name.length()>0?name:"未命名项目";
-            curLabTitle="";resetCanvasState();autosave();showCanvas();});
+            curLabTitle="";projectSwitchCleanup();resetCanvasState();autosave();showCanvas();});
     }
     void openProjectFile(File f){
         try{project=Json.projectFromJson(readFile(f));curLabTitle="";
-            resetCanvasState();autosave();showCanvas();}
+            projectSwitchCleanup();resetCanvasState();autosave();showCanvas();}
         catch(Exception e){notify("打开失败："+e.getMessage());}
     }
     void showHelp(){
@@ -1374,7 +1481,7 @@ public class MainActivity extends Activity {
         seg.setBackground(round(dark?0xE61A2027:0xE6FFFFFF,UiTokens.RADIUS,border));
         seg.setPadding(dp(2),dp(2),dp(2),dp(2));
         TextView logical=segTab("逻辑",true);
-        logical.setOnClickListener(v->{});
+        logical.setClickable(false);
         TextView physical=segTab("物理",false);
         physical.setOnClickListener(v->showPhysical());
         seg.addView(logical);seg.addView(physical);
@@ -1458,7 +1565,7 @@ public class MainActivity extends Activity {
         // v1.7: 12dp side padding, 7 equal cells, selected bg inset 4dp
         // inside its cell (never touches screen edge), fixed height.
         LinearLayout bar=row();bar.setBackgroundColor(surface);
-        int rowH=46;
+        int rowH=(screenDpW()<350||getResources().getConfiguration().fontScale>1.15f)?60:46; // narrow/large-font: labels may wrap 2 lines
         bar.setPadding(dp(8),0,dp(8),0);
         bar.setMinimumHeight(dp(rowH));
         String[][] tools={{"select","选择"},{"inspect","检查"},{"delete","删除"},
@@ -1470,10 +1577,10 @@ public class MainActivity extends Activity {
             b.setBackground(sel?round(accentSoft,10,0)
                 :new RippleDrawable(ColorStateList.valueOf(accentSoft),null,round(0xFFFFFFFF,10,0)));
             FrameLayout.LayoutParams blp=new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,dp(40));
+                ViewGroup.LayoutParams.MATCH_PARENT,dp((screenDpW()<350||getResources().getConfiguration().fontScale>1.15f)?54:40));
             blp.setMargins(dp(2),dp(3),dp(2),dp(3));blp.gravity=Gravity.CENTER;
             b.setLayoutParams(blp);
-            int isz=16;
+            int isz=(screenDpW()<350||getResources().getConfiguration().fontScale>1.15f)?13:16;
             ToolIconView iv=new ToolIconView(this,t[0].equals("more")?"menu":t[0],dark,sel?accent:text);
             LinearLayout.LayoutParams ivlp=new LinearLayout.LayoutParams(dp(isz),dp(isz));
             ivlp.gravity=Gravity.CENTER_HORIZONTAL;iv.setLayoutParams(ivlp);
@@ -1659,7 +1766,7 @@ public class MainActivity extends Activity {
             new String[]{"使用说明","关于 YuTracer"},
             new Runnable[]{()->showHelp(),
                 ()->infoDialog("关于 YuTracer",
-                    "YuTracer v3.0.3\n为《计算机网络基础》制作的手机版网络模拟器。\n\n"
+                    "YuTracer v3.0.5\n为《计算机网络基础》制作的手机版网络模拟器。\n\n"
                     +"教学模拟，非思科官方产品；不兼容 .pkt，"
                     +"无线与防火墙高级模拟不在本版范围。")});
     }
@@ -2390,11 +2497,11 @@ public class MainActivity extends Activity {
     // primary open action for a device (double-tap icon or 打开 button)
     void openDevice(Device d){
         dialogDev=d;configSel="全局设置";
-        devTab=d.isEnd()?"配置":(d.type==DevType.HUB?"物理":"命令行");
+        devTab=d.isEnd()?"桌面":(d.type==DevType.HUB?"物理":"命令行");
         showDevice(d);
     }
     // PT device dialog: title=name, tabs Physical / Config / CLI(or Desktop) / Attributes
-    void showDevice(Device d){draftScope=devScope(d);
+    void showDevice(Device d){draftScope=devScope(d)+":"+configSel;
         if(toolNavGuard)return;
         page="device";dialogDev=d;applyTheme();
         LinearLayout root=col();root.setBackgroundColor(bg);
@@ -2404,12 +2511,12 @@ public class MainActivity extends Activity {
         IconView icon=new IconView(this,d.type,dark);
         icon.setLayoutParams(new LinearLayout.LayoutParams(dp(30),dp(30)));
         titleBar.addView(icon);
-        TextView title=tv(d.name+"  ·  "+d.model()+" "+typeName(d.type),14.5f,0xFFFFFFFF,true);
+        TextView title=tv(d.name+"  ·  "+d.model()+" "+typeName(d.type),14.5f,text,true);
         title.setSingleLine(true);title.setEllipsize(null);
         title.setPadding(dp(8),0,dp(8),0);
         title.setLayoutParams(new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
         titleBar.addView(title);
-        ToolIconView close=new ToolIconView(this,"close",false,0xFFFFFFFF);
+        ToolIconView close=new ToolIconView(this,"close",dark,muted);
         close.setLayoutParams(new LinearLayout.LayoutParams(dp(40),dp(40)));
         close.setBackground(circleRipple());
         close.setOnClickListener(v->showCanvas());
@@ -2463,7 +2570,8 @@ public class MainActivity extends Activity {
                 +"\n"+peer,13,text,false);
             info2.setLayoutParams(new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
             r.addView(info2);
-            Button toggle=toolBtn(f.up?"开启 ●":"关闭 ○",f.up);
+            Button toggle=toolBtn(f.up?"已开启":"已关闭",false);
+            toggle.setTextColor(f.up?success:muted);
             toggle.setOnClickListener(v->{f.up=!f.up;autosave();showDevice(d);
                 notify(f.name+(f.up?" 已开启（no shutdown）":" 已关闭（shutdown）"));});
             r.addView(toggle);c.addView(r);body.addView(c);
@@ -2762,7 +2870,7 @@ public class MainActivity extends Activity {
         EditText toE=input("收件人，如 PC2@yutracer.local","");
         field(body,"收件人",toE);
         EditText subE=input("主题","");field(body,"主题",subE);
-        EditText bodyE=input("正文","");bodyE.setSingleLine(false);bodyE.setMinLines(3);
+        EditText bodyE=input("正文","");multiInput(bodyE,3);
         field(body,"正文",bodyE);
         TextView out=tv("",13,text,false);out.setPadding(dp(14),dp(8),dp(16),0);
         LinearLayout btns=row();btns.setPadding(dp(14),dp(6),dp(16),0);
@@ -2791,8 +2899,7 @@ public class MainActivity extends Activity {
         field(body,"FTP 服务器（TCP 21）",srvE);
         EditText nameE=input("文件名，如 note.txt","note.txt");
         field(body,"文件名",nameE);
-        EditText contentE=input("上传内容（上传时填写）","");contentE.setSingleLine(false);
-        contentE.setMinLines(2);field(body,"文件内容",contentE);
+        EditText contentE=input("上传内容（上传时填写）","");multiInput(contentE,2);field(body,"文件内容",contentE);
         TextView out=tv("",13,text,false);out.setTypeface(Typeface.MONOSPACE);
         out.setPadding(dp(14),dp(8),dp(16),0);
         LinearLayout btns=row();btns.setPadding(dp(14),dp(6),dp(16),0);
@@ -2892,7 +2999,7 @@ public class MainActivity extends Activity {
         page="aaa";pcDev=d;
         LinearLayout body=formPage(d.name+" AAA 认证");
         EditText srvE=input("AAA 服务器 IP 或域名",defaultServerHost(d));
-        field(body,"AAA 服务器（RADIUS UDP 1812）",srvE);
+        field(body,"AAA 服务器",srvE);
         EditText userE=input("用户名","admin");field(body,"用户名",userE);
         EditText passE=input("密码","");field(body,"密码",passE);
         TextView out=tv("",13,text,false);out.setPadding(dp(14),dp(8),dp(16),0);
@@ -2942,7 +3049,7 @@ public class MainActivity extends Activity {
     // horizontal scrollers; tray collapses to give canvas room.
     // Tapping a model only SELECTS it -- tap canvas to place.
     static final String[][] TRAY_CATS={
-        {"路由器"},{"交换机"},{"终端设备"},{"无线"},{"安全/云"},{"连接线"}};
+        {"路由器"},{"交换机"},{"终端"},{"无线"},{"安全云"},{"连接线"}};
     static final Object[][] DEVICE_CATALOG={
         {"路由器",DevType.ROUTER,"1841"},{"路由器",DevType.ROUTER,"2811"},
         {"路由器",DevType.ROUTER,"1941"},{"路由器",DevType.ROUTER,"2911"},
@@ -2950,25 +3057,25 @@ public class MainActivity extends Activity {
         {"交换机",DevType.SWITCH,"2960-24TT"},{"交换机",DevType.SWITCH,"3560-24PS"},
         {"交换机",DevType.SWITCH,"2960"},{"交换机",DevType.SWITCH,"3650-24PS"},
         {"交换机",DevType.HUB,"Hub-PT"},
-        {"终端设备",DevType.PC,"PC-PT"},{"终端设备",DevType.LAPTOP,"Laptop-PT"},
-        {"终端设备",DevType.SERVER,"Server-PT"},
+        {"终端",DevType.PC,"PC-PT"},{"终端",DevType.LAPTOP,"Laptop-PT"},
+        {"终端",DevType.SERVER,"Server-PT"},
         {"无线",DevType.WIRELESS,"WRT300N"},{"无线",DevType.AP,"AccessPoint-PT"},
-        {"安全/云",DevType.ASA,"ASA-5505"},{"安全/云",DevType.ASA,"ASA-5506-X"},
-        {"安全/云",DevType.CLOUD,"Cloud-PT"},
+        {"安全云",DevType.ASA,"ASA-5505"},{"安全云",DevType.ASA,"ASA-5506-X"},
+        {"安全云",DevType.CLOUD,"Cloud-PT"},
     };
     View buildTray(){
-        LinearLayout tray=col();tray.setBackgroundColor(surface2);
+        LinearLayout tray=col();tray.setBackgroundColor(surface);
         tray.addView(divider());
         LinearLayout head=row();head.setPadding(dp(8),dp(3),dp(4),dp(3));head.setMinimumHeight(dp(40));
         LinearLayout tabs=row();tabs.setPadding(0,0,dp(6),0);
         for(String[] c:TRAY_CATS){
             boolean sel=trayCat.equals(c[0]);
             TextView tab=tv(c[0],compact?12:12.5f,sel?accent:muted,sel);
-            tab.setGravity(Gravity.CENTER);
+            tab.setGravity(Gravity.CENTER);tab.setSingleLine(true);
             fitLabel(tab,Math.max(42,(screenDpW()-92)/6f));
             tab.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
             tab.setPadding(dp(2),0,dp(2),0);
-            tab.setBackground(sel?round(accentSoft,UiTokens.RADIUS,0):null);
+            tab.setBackground(sel?round(accentSoft,UiTokens.RADIUS,accent):null);
             tab.setOnClickListener(v->{trayCat=c[0];trayExpanded=true;showCanvasKeepSel();});
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(
                 0,dp(UiTokens.SEG_DP),1);
@@ -2983,7 +3090,7 @@ public class MainActivity extends Activity {
         TextView handle=tv(trayExpanded?"收起 ▾":"展开 ▴",compact?12:12.5f,accent,true);
         handle.setGravity(Gravity.CENTER);handle.setSingleLine(true);
         handle.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
-        handle.setPadding(dp(8),0,dp(8),0);handle.setMinimumHeight(dp(34));
+        handle.setPadding(dp(8),0,dp(8),0);handle.setMinimumHeight(dp(40));handle.setMinWidth(dp(44));
         handle.setOnClickListener(v->{trayExpanded=!trayExpanded;showCanvasKeepSel();});
         head.addView(handle);
         tray.addView(head);
@@ -3086,7 +3193,7 @@ public class MainActivity extends Activity {
             TextView chip=tv(c[0],13,sel?0xFFFFFFFF:text,sel);chip.setSingleLine(true);
             chip.setGravity(Gravity.CENTER);
             chip.setPadding(dp(14),dp(8),dp(16),dp(8));chip.setMinimumHeight(dp(42));
-            chip.setBackground(sel?round(accentSoft,UiTokens.RADIUS,0):null);
+            chip.setBackground(sel?round(accentFill,UiTokens.RADIUS,0):null);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.setMargins(dp(3),0,dp(3),0);chip.setLayoutParams(lp);
@@ -3233,8 +3340,8 @@ public class MainActivity extends Activity {
             LinearLayout r=row();r.setMinimumHeight(dp(42));
             r.setPadding(dp(10),0,dp(10),0);
             View dot=new View(this);
-            dot.setBackground(roundPill(port.occupied?0xFF9AA7B6
-                :(port.up?success:0xFF9AA7B6),0));
+            dot.setBackground(roundPill(port.occupied?0xFF64748C
+                :(port.up?0xFF1E7A46:0xFF64748C),0));
             dot.setLayoutParams(new LinearLayout.LayoutParams(dp(8),dp(8)));
             r.addView(dot);
             TextView nm=tv(port.shortName,13.5f,enabled?text:muted,enabled);
@@ -3244,9 +3351,12 @@ public class MainActivity extends Activity {
             r.addView(nm);
             String state=port.occupied?("已被 "+port.occupiedBy+" 占用")
                 :(!port.compatible?port.reason:(port.up?"空闲 · up":"空闲 · down"));
-            TextView st=tv(state,11.5f,enabled?muted:0xFFB0B7BF,false);
-            st.setSingleLine(true);st.setEllipsize(null);
-            st.setMaxWidth(dp(150));r.addView(st);
+            TextView st=tv(state,11.5f,muted,false);
+            st.setSingleLine(false);st.setMaxLines(2);st.setEllipsize(null);
+            st.setGravity(Gravity.END);
+            st.setLayoutParams(new LinearLayout.LayoutParams(dp(132),
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+            r.addView(st);
             r.setOnClickListener(v->{
                 String err=portPicker.choosePort(project,fp.name);
                 if(err.length()>0){notify(err);return;} // inline reason, stay open
@@ -3268,10 +3378,17 @@ public class MainActivity extends Activity {
             });
             list.addView(r);list.addView(divider());
         }
-        ScrollView sv2=new ScrollView(this);sv2.addView(list);
-        box.addView(sv2,new LinearLayout.LayoutParams(dp(270),dp(300)));
+        final int portMaxH=(int)(getResources().getDisplayMetrics().heightPixels*0.55f);
+        ScrollView svCap=new ScrollView(this){
+            protected void onMeasure(int w,int h){
+                super.onMeasure(w,MeasureSpec.makeMeasureSpec(
+                    portMaxH,MeasureSpec.AT_MOST));}};
+        svCap.addView(list);
+        box.addView(svCap,new LinearLayout.LayoutParams(dp(286),
+            ViewGroup.LayoutParams.WRAP_CONTENT));
         TextView cancel=tv("取消连线",12.5f,muted,false);
-        cancel.setGravity(Gravity.CENTER);cancel.setPadding(0,dp(8),0,dp(2));
+        cancel.setGravity(Gravity.CENTER);cancel.setMinimumHeight(dp(40));
+        cancel.setPadding(0,dp(8),0,dp(8));
         cancel.setOnClickListener(v->{dismissPortPopup();portPicker.cancel();
             linkFirst=-1;if(canvas!=null){canvas.linkFirst=-1;canvas.invalidate();}
             refreshHint();});
@@ -3284,9 +3401,11 @@ public class MainActivity extends Activity {
             int[] loc=new int[2];canvas.getLocationOnScreen(loc);
             int x=loc[0]+(int)canvas.sx(d.x)+dp(28);
             int y=loc[1]+(int)canvas.sy(d.y)-dp(40);
-            int maxX=getResources().getDisplayMetrics().widthPixels-dp(286);
+            int maxX=getResources().getDisplayMetrics().widthPixels-dp(302);
+            int maxY=getResources().getDisplayMetrics().heightPixels-dp(380);
             portPopup.showAtLocation(canvas,Gravity.NO_GRAVITY,
-                Math.max(dp(8),Math.min(x,maxX)),Math.max(dp(60),y));
+                Math.max(dp(8),Math.min(x,maxX)),
+                Math.max(dp(60),Math.min(y,Math.max(dp(60),maxY))));
         }
     }
     // v1.7: ONE compact selected row (<=56dp). Undo lives in a floating
@@ -3371,6 +3490,7 @@ public class MainActivity extends Activity {
         TextView info=tv(d.name+" · "+d.model()+" "+typeName(d.type)
             +(f!=null?" · "+f.ip:""),compact?12.5f:13.5f,text,true);
         info.setSingleLine(true);info.setEllipsize(null);
+        fitLabel(info,Math.max(90,screenDpW()-190));
         info.setPadding(dp(8),0,dp(4),0);
         info.setLayoutParams(new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
         head.addView(info);
@@ -3477,7 +3597,7 @@ public class MainActivity extends Activity {
             sheetRow("help","使用说明",true,false,()->showHelp())));
         list.addView(sheetPair(
             sheetRow("help","关于 YuTracer",true,false,()->infoDialog("关于 YuTracer",
-                    "YuTracer v3.0.3\n为《计算机网络基础》制作的手机版网络模拟器。\n\n"
+                    "YuTracer v3.0.5\n为《计算机网络基础》制作的手机版网络模拟器。\n\n"
                     +"教学模拟，非思科官方产品；不兼容 .pkt，"
                     +"无线与防火墙高级模拟不在本版范围。")),
             sheetRow("back","退出 YuTracer",true,false,()->confirmExit())));
@@ -3535,6 +3655,7 @@ public class MainActivity extends Activity {
                 ByteArrayOutputStream b=new ByteArrayOutputStream();byte[] buf=new byte[8192];int n;
                 while((n=in.read(buf))>0)b.write(buf,0,n);in.close();
                 project=Json.projectFromJson(new String(b.toByteArray(),"UTF-8"));
+                curLabTitle="";projectSwitchCleanup();resetCanvasState();
                 autosave();showCanvas();notify("导入成功："+project.name);}
         }catch(Exception e){notify("操作失败："+e.getMessage());}
     }
@@ -3684,10 +3805,15 @@ public class MainActivity extends Activity {
     void field(LinearLayout body,String label,EditText e){
         LinearLayout r=row();r.setPadding(dp(14),0,dp(14),0);
         r.setMinimumHeight(dp(46));
-        TextView t=tv(label,12.5f,muted,false);t.setMaxLines(2);
-        t.setLayoutParams(new LinearLayout.LayoutParams(dp(96),ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView t=tv(label,12.5f,muted,false);t.setMaxLines(3);
+        t.setLayoutParams(new LinearLayout.LayoutParams(dp(108),ViewGroup.LayoutParams.WRAP_CONTENT));
         r.addView(t);
-        e.setLayoutParams(new LinearLayout.LayoutParams(0,dp(40),1));
+        boolean multi=!e.isSingleLine()||e.getMinLines()>1;
+        if(multi){e.setSingleLine(false);e.setGravity(Gravity.TOP);
+            e.setPadding(dp(12),dp(10),dp(12),dp(10));
+            e.setLayoutParams(new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,1));}
+        else e.setLayoutParams(new LinearLayout.LayoutParams(0,dp(40),1));
         r.addView(e);body.addView(r);
         View dv=divider();
         LinearLayout.LayoutParams dlp=new LinearLayout.LayoutParams(
@@ -3709,7 +3835,7 @@ public class MainActivity extends Activity {
         lb.setLayoutParams(new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
         r.addView(lb);
         ToolIconView chev=new ToolIconView(this,"chevron",dark,muted);
-        chev.setLayoutParams(new LinearLayout.LayoutParams(dp(20),dp(20)));
+        chev.setLayoutParams(new LinearLayout.LayoutParams(dp(UiTokens.CHEVRON_DP),dp(UiTokens.CHEVRON_DP)));
         r.addView(chev);
         r.setOnClickListener(v->act.run());
         LinearLayout wrap=col();wrap.addView(r);wrap.addView(divider());
@@ -3778,12 +3904,12 @@ public class MainActivity extends Activity {
     void showServerConfig(Device d){draftScope=devScope(d);
         page="serverconfig";
         LinearLayout body=formPage(d.name+" 服务配置");
-        EditText httpE=input("网页内容",d.httpText);httpE.setSingleLine(false);httpE.setMinLines(3);
+        EditText httpE=input("网页内容",d.httpText);multiInput(httpE,3);
         field(body,"Web 页面内容（HTTP 80）",httpE);
         StringBuilder rec=new StringBuilder();
         for(Map.Entry<String,String> e:d.dnsRecords.entrySet())
             rec.append(e.getKey()).append("=").append(e.getValue()).append("\n");
-        EditText dnsE=input("每行一条：域名=IP",rec.toString().trim());dnsE.setSingleLine(false);dnsE.setMinLines(3);
+        EditText dnsE=input("每行一条：域名=IP",rec.toString().trim());multiInput(dnsE,3);
         field(body,"DNS 记录（UDP 53）",dnsE);
         LinearLayout dhcpCard=card();dhcpCard.addView(tv("DHCP 服务",15,text,true));
         LinearLayout toggles=row();
@@ -4075,8 +4201,7 @@ public class MainActivity extends Activity {
             .getString("labstate_"+lab.id,"未开始");}
     void setLabState(Lab lab,String st){
         if(!lab.course)return;
-        String cur=labState(lab);
-        if(cur.equals("已通过检查")&&st.equals("进行中"))return;
+        // No sticky pass: re-checking a broken topology downgrades.
         getSharedPreferences("yutracer",MODE_PRIVATE).edit()
             .putString("labstate_"+lab.id,st).apply();}
     boolean quizDone(Lab lab,int idx){
@@ -4089,7 +4214,7 @@ public class MainActivity extends Activity {
         if(all)Labs.quizPassedIds.add(lab.id);else Labs.quizPassedIds.remove(lab.id);}
     void openLab(Lab lab){
         project=Json.projectFromJson(Json.projectToJson(lab.project));
-        curLabTitle=lab.title;setLabState(lab,"进行中");
+        curLabTitle=lab.title;projectSwitchCleanup();setLabState(lab,"进行中");
         savedScale=0; // auto-fit topology (incl. big 8-PC lab) on open
         resetCanvasState();autosave();showCanvas();
         
@@ -4110,10 +4235,9 @@ public class MainActivity extends Activity {
         TextView t=tv(s,13.5f,color,false);t.setLineSpacing(0,1.5f);return t;
     }
     View statusDot(boolean done,boolean known){
-        TextView d=tv(done?"✓":"",11,0xFFFFFFFF,true);
+        TextView d=tv(done?"✓":"○",done?11:17,done?0xFFFFFFFF:muted,true);
         d.setGravity(Gravity.CENTER);
-        d.setBackground(done?round(success,10,0)
-            :round(Color.TRANSPARENT,10,known?muted:border));
+        if(done)d.setBackground(roundPill(0xFF177245,0));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(20),dp(20));
         lp.setMargins(0,dp(2),dp(10),0);d.setLayoutParams(lp);return d;
     }
@@ -4180,7 +4304,7 @@ public class MainActivity extends Activity {
         t.setLayoutParams(new LinearLayout.LayoutParams(0,
             ViewGroup.LayoutParams.WRAP_CONTENT,1));
         head.addView(t);
-        final TextView chev=tv("›",16,muted,false);
+        final TextView chev=tv("›",13,muted,false);
         chev.setPadding(dp(8),0,dp(4),0);head.addView(chev);
         content.setVisibility(View.GONE);
         head.setOnClickListener(v->{
@@ -4194,6 +4318,8 @@ public class MainActivity extends Activity {
         LinearLayout box=sheetBox(lab.title+" · 拓扑图");
         final LabDiagram diagram=new LabDiagram(this,lab.project);
         diagram.dark=dark;diagram.textColor=text;diagram.mutedColor=muted;
+        diagram.lineColor=dark?0xFF8A99AB:0xFF5A697D;
+        diagram.segColor=dark?0xFF7FB3FF:0xFF1756C4;
         diagram.bgColor=surface;
         int h=(int)(getResources().getDisplayMetrics().heightPixels*0.58f);
         diagram.setLayoutParams(new LinearLayout.LayoutParams(
@@ -4224,7 +4350,6 @@ public class MainActivity extends Activity {
         TextView title=tv(lab.title,17,text,true);
         title.setPadding(0,dp(3),0,dp(4));body.addView(title);
         TextView intro=guideBody(lab.desc,muted);
-        intro.setMaxLines(2);
         intro.setEllipsize(null);
         body.addView(intro);
         // topology diagram from preset data (all labs with a preset)
@@ -4237,6 +4362,8 @@ public class MainActivity extends Activity {
             flp.setMargins(0,dp(12),0,dp(2));fig.setLayoutParams(flp);
             LabDiagram diagram=new LabDiagram(this,lab.project);
             diagram.dark=dark;diagram.textColor=text;diagram.mutedColor=muted;
+        diagram.lineColor=dark?0xFF8A99AB:0xFF5A697D;
+        diagram.segColor=dark?0xFF7FB3FF:0xFF1756C4;
             diagram.bgColor=surface;
             diagram.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -4385,18 +4512,18 @@ public class MainActivity extends Activity {
             box.addView(sheetBtnRow(cancel,anyway,open));
             AlertDialog dlg=showSheet(box);
             open.setOnClickListener(v->{dlg.dismiss();openLab(lab);});
-            anyway.setOnClickListener(v->{dlg.dismiss();showCheckSheet(lab);});
+            anyway.setOnClickListener(v->{dlg.dismiss();showCheckSheet(lab,false);});
             cancel.setOnClickListener(v->dlg.dismiss());
             return;
         }
-        showCheckSheet(lab);
+        showCheckSheet(lab,true);
     }
-    void showCheckSheet(Lab lab){
+    void showCheckSheet(Lab lab,boolean writeState){
         ArrayList<String[]> rows=Labs.checkResults(lab,project);
         int passed=0;
         for(String[] r:rows)if(r[1].equals("1"))passed++;
         boolean all=passed==rows.size();
-        if(lab.course)setLabState(lab,all?"已通过检查":"进行中");
+        if(lab.course&&writeState)setLabState(lab,all?"已通过检查":"进行中");
         LinearLayout box=sheetBox("检查结果");
         TextView sub=tv(lab.title,12,muted,false);
         sub.setPadding(0,dp(2),0,0);box.addView(sub);
@@ -4429,7 +4556,7 @@ public class MainActivity extends Activity {
             rowL.setPadding(0,dp(10),0,dp(10));
             TextView dot=tv(ok?"✓":"✕",11,0xFFFFFFFF,true);
             dot.setGravity(Gravity.CENTER);
-            dot.setBackground(round(ok?success:0xFFD64545,11,0));
+            dot.setBackground(round(ok?0xFF177245:0xFFB42318,11,0));
             LinearLayout.LayoutParams dlp=new LinearLayout.LayoutParams(dp(22),dp(22));
             dlp.setMargins(0,dp(1),dp(10),0);dot.setLayoutParams(dlp);
             rowL.addView(dot);
@@ -4514,29 +4641,116 @@ public class MainActivity extends Activity {
         root.addView(actions);
         setRoot(root);
     }
-    void showSettings(){draftScope="page:"+page; // YuPy grouped settings home
-        page="settings";applyTheme();
+    // Settings IA: home is category entries only (icon+title+one
+    // line+current value); every item lives on exactly one
+    // category page. Categories: appearance/workspace/aiprovider/
+    // aichat/aiextmcp/aipermcat/data/about.
+    void showSettings(){draftScope="page:settings";
+        page="settings";settingsCat="";applyTheme();
         LinearLayout root=col();root.setBackgroundColor(bg);
         root.addView(blueAppBar("设置",true,null));
         LinearLayout body=col();body.setPadding(0,dp(4),0,dp(12));
-        body.addView(settingGroup("通用",new String[][]{
-            {"theme","外观主题",themeMode.equals("dark")?"深色":themeMode.equals("light")?"浅色":"跟随系统"},
-            {"gauge","工作区与模拟","标签 · 端口 · 速度"},
-            {"list","界面密度",compact?"紧凑":"标准"}}));
         AiCore.Provider cp=currentProvider();
-        body.addView(settingGroup("AI助手",new String[][]{
-            {"cloud","供应商",cp==null?"未配置":cp.name+" · "+cp.model},
-            {"shield","工具权限",aiPermLabel()},
-            {"refresh","工具轮数",AiCore.TOOL_ROUNDS_LABEL},
-            {"clock","上下文保留",AiExt.keepLabel(aiKeep)},
-            {"list","工具列表",AiCore.ALL_TOOLS.length+" 个"},
-            {"text","系统提示词","角色与工作流程"},
-            {"spark","助手",curAssistant()==null?"未选择":curAssistant().name},
-            {"layers","扩展管理","快捷消息 · 模式注入 · 世界书 · Skills"},
-            {"globe","MCP 服务器","内置 "+AiCore.ALL_TOOLS.length+" 个 · 外部 "+aiExtServers.size()+" 个"},
-            {"gauge","使用统计","Token 与工具调用"}}));
-        body.addView(settingGroup("关于",new String[][]{
-            {"help","关于 YuTracer","v3.0.3"}}));
+        String themeVal=themeMode.equals("dark")?"深色"
+            :themeMode.equals("light")?"浅色":"跟随系统";
+        String[][] cats={
+            {"theme","appearance","外观与界面","主题 · 界面密度 · 字号",
+                themeVal+" · "+(compact?"紧凑":"标准")},
+            {"gauge","workspace","画布与模拟","标签 · 端口选择 · 撤销 · 模拟速度",
+                simSpeed+"x"},
+            {"cloud","aiprovider","AI 供应商与模型","供应商 · API Key · 模型选择",
+                cp==null?"未配置":cp.name},
+            {"spark","aichat","AI 对话","助手 · 系统提示词 · 上下文保留",
+                curAssistant()==null?"未选择":curAssistant().name},
+            {"layers","aiextmcp","扩展与 MCP","快捷消息 · 模式 · 世界书 · Skills · 服务器",
+                "外部 "+aiExtServers.size()+" 个"},
+            {"shield","aipermcat","权限与工具","工具权限 · 工具轮数 · 工具列表",
+                aiPermLabel()},
+            {"folder","data","数据与项目","我的项目 · 导入导出 · 使用统计",""},
+            {"help","about","关于与诊断","版本 · 作者 · 官方群 · 崩溃日志","v3.0.5"}};
+        LinearLayout g=card();
+        for(int i=0;i<cats.length;i++){
+            String[] c=cats[i];
+            LinearLayout row=row();row.setMinimumHeight(dp(54));
+            row.setPadding(dp(2),dp(6),dp(2),dp(6));
+            row.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(accentSoft),null,round(0xFFFFFFFF,10,0)));
+            FrameLayout tile=new FrameLayout(this);
+            tile.setBackground(round(accentSoft,8,0));
+            ToolIconView iv=new ToolIconView(this,c[0],dark,accent);
+            FrameLayout.LayoutParams ivp=new FrameLayout.LayoutParams(dp(20),dp(20));
+            ivp.gravity=Gravity.CENTER;iv.setLayoutParams(ivp);
+            tile.addView(iv);
+            row.addView(tile,new LinearLayout.LayoutParams(dp(28),dp(28)));
+            LinearLayout tx=col();tx.setPadding(dp(10),0,0,0);
+            tx.addView(tv(c[2],14,text,true));
+            TextView desc=tv(c[3],12,muted,false);desc.setSingleLine(true);
+            desc.setEllipsize(null);fitLabel(desc,Math.max(90,screenDpW()-190));
+            tx.addView(desc);
+            tx.setLayoutParams(new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,1));
+            row.addView(tx);
+            if(c[4].length()>0){
+                TextView val=tv(c[4],12,muted,false);val.setSingleLine(true);
+                val.setEllipsize(null);fitLabel(val,90);
+                row.addView(val);}
+            ToolIconView chv=new ToolIconView(this,"chevron",dark,muted);
+            chv.setLayoutParams(new LinearLayout.LayoutParams(dp(UiTokens.CHEVRON_DP),dp(UiTokens.CHEVRON_DP)));
+            row.addView(chv);
+            final String kind=c[1];
+            row.setOnClickListener(v->showSettingsCat(kind));
+            g.addView(row);
+            if(i<cats.length-1){View dv=divider();
+                LinearLayout.LayoutParams dlp=new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,dp(1));
+                dlp.setMargins(dp(38),0,0,0);dv.setLayoutParams(dlp);
+                g.addView(dv);}}
+        body.addView(g);
+        root.addView(scroll(body),new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,0,1));
+        setRoot(root);
+    }
+    void showSettingsCat(String kind){
+        if(kind.equals("appearance")||kind.equals("workspace")
+                ||kind.equals("about")){showSettingsSub(kind);return;}
+        draftScope="page:settingscat:"+kind;
+        page="settingscat";settingsCat=kind;applyTheme();
+        LinearLayout root=col();root.setBackgroundColor(bg);
+        String title=kind.equals("aiprovider")?"AI 供应商与模型"
+            :kind.equals("aichat")?"AI 对话"
+            :kind.equals("aiextmcp")?"扩展与 MCP"
+            :kind.equals("aipermcat")?"权限与工具":"数据与项目";
+        root.addView(blueAppBar(title,true,null));
+        LinearLayout body=col();body.setPadding(0,dp(4),0,dp(12));
+        AiCore.Provider cp=currentProvider();
+        if(kind.equals("aiprovider")){
+            body.addView(settingGroup("供应商与模型",new String[][]{
+                {"cloud","供应商",cp==null?"未配置"
+                    :cp.name+" · "+cp.model}}));
+            TextView hint=tv("在供应商页添加/编辑供应商、填写 API Key 并勾选模型；已保存的供应商与模型不会因刷新丢失。",
+                12,muted,false);
+            hint.setLineSpacing(0,1.4f);hint.setPadding(dp(16),dp(8),dp(16),0);
+            body.addView(hint);
+        }else if(kind.equals("aichat")){
+            body.addView(settingGroup("对话",new String[][]{
+                {"spark","助手",curAssistant()==null?"未选择":curAssistant().name},
+                {"text","系统提示词","角色与工作流程"},
+                {"clock","上下文保留",AiExt.keepLabel(aiKeep)}}));
+        }else if(kind.equals("aiextmcp")){
+            body.addView(settingGroup("扩展与服务器",new String[][]{
+                {"layers","扩展管理","快捷消息 · 模式注入 · 世界书 · Skills"},
+                {"globe","MCP 服务器","内置 "+AiCore.ALL_TOOLS.length
+                    +" 个 · 外部 "+aiExtServers.size()+" 个"}}));
+        }else if(kind.equals("aipermcat")){
+            body.addView(settingGroup("权限与工具",new String[][]{
+                {"shield","工具权限",aiPermLabel()},
+                {"refresh","工具轮数",AiCore.TOOL_ROUNDS_LABEL},
+                {"list","工具列表",AiCore.ALL_TOOLS.length+" 个"}}));
+        }else{ // data
+            body.addView(settingGroup("项目与数据",new String[][]{
+                {"folder","我的项目","打开 · 导入 · 导出"},
+                {"gauge","使用统计","Token 与工具调用"}}));
+        }
         root.addView(scroll(body),new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,0,1));
         setRoot(root);
@@ -4549,21 +4763,25 @@ public class MainActivity extends Activity {
             LinearLayout row=row();row.setMinimumHeight(dp(46));
             row.setBackground(new RippleDrawable(ColorStateList.valueOf(accentSoft),
                 null,round(0xFFFFFFFF,10,0)));
+            FrameLayout tile=new FrameLayout(this);
+            tile.setBackground(round(accentSoft,8,0));
             ToolIconView iv=new ToolIconView(this,r[0],dark,accent);
-            iv.setLayoutParams(new LinearLayout.LayoutParams(dp(20),dp(20)));
-            row.addView(iv);
+            FrameLayout.LayoutParams ivp=new FrameLayout.LayoutParams(dp(20),dp(20));
+            ivp.gravity=Gravity.CENTER;iv.setLayoutParams(ivp);
+            tile.addView(iv);
+            row.addView(tile,new LinearLayout.LayoutParams(dp(28),dp(28)));
             TextView lb=tv(r[1],14,text,false);lb.setSingleLine(true);
             lb.setPadding(dp(10),0,0,0);
             lb.setLayoutParams(new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT,1));
             row.addView(lb);
             TextView val=tv(r[2],12,muted,false);val.setSingleLine(true);
-            val.setEllipsize(null);
+            val.setEllipsize(null);fitLabel(val,Math.max(80,screenDpW()-230));
             val.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT));
             row.addView(val);
             ToolIconView chv=new ToolIconView(this,"chevron",dark,muted);
-            chv.setLayoutParams(new LinearLayout.LayoutParams(dp(20),dp(20)));
+            chv.setLayoutParams(new LinearLayout.LayoutParams(dp(UiTokens.CHEVRON_DP),dp(UiTokens.CHEVRON_DP)));
             row.addView(chv);
             final String label=r[1];
             row.setOnClickListener(v->{
@@ -4581,21 +4799,22 @@ public class MainActivity extends Activity {
                 else if(label.equals("助手"))showAiAssistants();
                 else if(label.equals("扩展管理"))showAiExtensions("quick");
                 else if(label.equals("使用统计"))showAiUsage();
+                else if(label.equals("我的项目"))showProjects();
                 else showSettingsSub("about");});
             g.addView(row);
             if(i<rows.length-1){View dv=divider();
                 LinearLayout.LayoutParams dlp=new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,dp(1));
-                dlp.setMargins(dp(30),0,0,0);dv.setLayoutParams(dlp);g.addView(dv);}
+                dlp.setMargins(dp(38),0,0,0);dv.setLayoutParams(dlp);g.addView(dv);}
         }
         return g;
     }
     void showSettingsSub(String kind){
-        page="settings";applyTheme();
+        page="settingscat";settingsCat=kind;applyTheme();
         LinearLayout root=col();root.setBackgroundColor(bg);
         String title=kind.equals("workspace")?"工作区与模拟"
-            :kind.equals("appearance")?"外观与密度"
-            :kind.equals("ai")?"AI助手":"关于";
+            :kind.equals("appearance")?"外观与界面"
+            :kind.equals("about")?"关于与诊断":"关于";
         root.addView(blueAppBar(title,true,null));
         LinearLayout body=col();body.setPadding(0,dp(4),0,dp(12));
         LinearLayout opts=card();
@@ -4645,6 +4864,19 @@ public class MainActivity extends Activity {
                 showSettingsSub(kind);});
             addWeighted(dmodes,b);}
         dens.addView(dmodes);if(kind.equals("appearance"))body.addView(dens);
+        LinearLayout fontC=card();fontC.addView(tv("字号",14,text,true));
+        fontC.addView(tv("整体界面字号倍率，立即生效并保存。",12.5f,muted,false));
+        LinearLayout fmodes=row();
+        float[] fss={0.9f,1.0f,1.1f,1.2f};
+        String[] fls={"小 0.9","标准","大 1.1","特大 1.2"};
+        for(int i=0;i<fss.length;i++){final float fs=fss[i];
+            Button b=btn(fls[i],Math.abs(uiFontScale-fs)<0.01f);
+            b.setOnClickListener(v->{uiFontScale=fs;
+                getSharedPreferences("yutracer",MODE_PRIVATE).edit()
+                    .putFloat("uiFontScale",fs).apply();
+                showSettingsSub(kind);});
+            addWeighted(fmodes,b);}
+        fontC.addView(fmodes);if(kind.equals("appearance"))body.addView(fontC);
         LinearLayout theme=card();theme.addView(tv("外观主题",14,text,true));
         theme.addView(tv("深色为整体深色：画布、终端、弹窗全部变深。",12.5f,muted,false));
         LinearLayout modes=row();
@@ -4652,13 +4884,14 @@ public class MainActivity extends Activity {
         for(String[] m:ms){Button b=btn(m[1],themeMode.equals(m[0]));
             b.setOnClickListener(v->{themeMode=m[0];
                 getSharedPreferences("yutracer",MODE_PRIVATE).edit().putString("theme",themeMode).apply();
-                showSettings();});
+                showSettingsSub(kind);});
             addWeighted(modes,b);}
         theme.addView(modes);if(kind.equals("appearance"))body.addView(theme);
-        LinearLayout about=card();about.addView(tv("关于 YuTracer v3.0.3",14,text,true));
+        LinearLayout about=card();about.addView(tv("关于 YuTracer v3.0.5",14,text,true));
         TextView aboutTx=tv("为《计算机网络基础》制作：拓扑画布、设备 CLI、路由/ACL/NAT/DHCP/DNS/Web 模拟，六章实验预置。\n教学模拟，非思科官方产品；不兼容 .pkt。",12.5f,muted,false);
         aboutTx.setLineSpacing(0,1.4f);about.addView(aboutTx);
-        if(kind.equals("about")){body.addView(about);
+        if(kind.equals("about")){
+            body.addView(about);
             // author card (like Linux命令手册): avatar by QQ, official group
             LinearLayout author=card();
             LinearLayout arow=row();arow.setGravity(Gravity.CENTER_VERTICAL);
@@ -4948,8 +5181,9 @@ public class MainActivity extends Activity {
             ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
         subP.topMargin=0;titles.addView(subV,subP);
         titles.setOnClickListener(v->showSettings());
+        titles.setMinimumHeight(dp(40));titles.setGravity(Gravity.CENTER_VERTICAL);
         titles.setLayoutParams(new LinearLayout.LayoutParams(0,
-            ViewGroup.LayoutParams.WRAP_CONTENT,1));
+            dp(40),1));
         bar.addView(titles);
         ToolIconView histBtn=yuIconBtn("clock");
         histBtn.setOnClickListener(v->showAiHistoryDrawer());
@@ -5141,21 +5375,21 @@ public class MainActivity extends Activity {
         aiInput=et;aiInputSession=curSession().id;
         et.setHint("输入问题，可多轮追问…");
         et.setTextSize(14.5f);et.setTextColor(text);
-        et.setHintTextColor(dark?0xFF718096:0xFF9AA6B5);
+        et.setHintTextColor(dark?0xFFA7B4C6:0xFF5F6B7A);
         et.setBackground(null);et.setSingleLine(false);
         et.setMinLines(1);et.setMaxLines(5);
-        et.setMinHeight(dp(36));et.setMaxHeight(dp(88));
+        et.setMinHeight(dp(40));et.setMaxHeight(dp(88));
         et.setGravity(Gravity.TOP|Gravity.START);
         et.setPadding(dp(4),dp(4),dp(4),dp(2));
         et.setLayoutParams(new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,dp(36)));
+            ViewGroup.LayoutParams.MATCH_PARENT,dp(40)));
         bindDraft(et,"ai:"+aiInputSession);
         et.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence a,int b,int c,int d){}
             public void onTextChanged(CharSequence a,int b,int c,int d){}
             public void afterTextChanged(android.text.Editable e){
                 int lines=Math.max(1,Math.min(5,et.getLineCount()));
-                int h=dp(36)+dp(15)*(lines-1);
+                int h=dp(40)+dp(15)*(lines-1);
                 if(h>dp(88))h=dp(88);
                 LinearLayout.LayoutParams lp2=(LinearLayout.LayoutParams)
                     et.getLayoutParams();
@@ -5215,7 +5449,7 @@ public class MainActivity extends Activity {
         TextView webChip=tv("联网",11.5f,
             aiWeb?accent:(dark?0xFFA8CCFF:0xFF1756C4),true);
         webChip.setSingleLine(true);webChip.setGravity(Gravity.CENTER);
-        webChip.setMinimumHeight(dp(40));webChip.setPadding(dp(4),0,dp(4),0);
+        webChip.setMinimumHeight(dp(40));webChip.setMinWidth(dp(44));webChip.setPadding(dp(6),0,dp(6),0);
         webChip.setBackground(aiWeb?flatTint(accentSoft)
             :new RippleDrawable(ColorStateList.valueOf(accentSoft),null,
                 round(0xFFFFFFFF,UiTokens.RADIUS,0)));
@@ -5243,7 +5477,7 @@ public class MainActivity extends Activity {
         ToolIconView send=new ToolIconView(this,aiBusy?"stop":"send",
             dark,0xFFFFFFFF);
         send.setContentDescription(aiBusy?"停止生成":"发送");
-        send.setLayoutParams(new FrameLayout.LayoutParams(dp(40),dp(40)));
+        {FrameLayout.LayoutParams tlp3=new FrameLayout.LayoutParams(dp(40),dp(40));tlp3.gravity=Gravity.CENTER;send.setLayoutParams(tlp3);}
         sendWrap.addView(send);
         sendWrap.setOnClickListener(v->{
             if(aiBusy){aiStop=true;
@@ -5302,7 +5536,7 @@ public class MainActivity extends Activity {
         big.setText(et.getText().toString());
         big.setTextSize(14.5f);big.setTextColor(text);
         big.setHint("输入问题，可多轮追问…");
-        big.setHintTextColor(dark?0xFF718096:0xFF9AA6B5);
+        big.setHintTextColor(dark?0xFFA7B4C6:0xFF5F6B7A);
         big.setBackground(null);big.setGravity(Gravity.TOP|Gravity.START);
         big.setPadding(dp(14),dp(10),dp(14),dp(10));
         int[] sel=AiCore.clampSelection(big.getText().toString(),
@@ -5375,6 +5609,7 @@ public class MainActivity extends Activity {
         saveAiState();showAiChat("");}
     void showAiPlusPanel(){ // YuPy 添加 sheet copy
         LinearLayout content=col();
+        content.addView(sheetSec("附件"));
         LinearLayout tiles=row();
         tiles.addView(yuPlusTile("camera","拍照",()->{
             if(sheetRef[0]!=null)sheetRef[0].dismiss();pickAiAttachment("拍照");}));
@@ -5385,33 +5620,33 @@ public class MainActivity extends Activity {
         tiles.addView(yuPlusTile("file","上传文件",()->{
             if(sheetRef[0]!=null)sheetRef[0].dismiss();pickAiAttachment("上传文件");}));
         content.addView(tiles);
-        // search card: 网络搜索 + sub + switch
+        content.addView(sheetSec("工具"));
+        // network search row: flat, state shown like RikkaHub
         LinearLayout searchCard=col();
-        searchCard.setBackground(round(surface,UiTokens.RADIUS,border));
-        searchCard.setPadding(dp(14),dp(6),dp(14),dp(10));
+        searchCard.setPadding(dp(6),dp(2),dp(6),dp(2));
         LinearLayout.LayoutParams scP=new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
-        scP.topMargin=dp(10);searchCard.setLayoutParams(scP);
+        scP.topMargin=dp(2);searchCard.setLayoutParams(scP);
         LinearLayout searchRow=row();
         searchRow.setPadding(0,dp(8),0,dp(8));
         LinearLayout stx=col();
         stx.addView(tv("网络搜索",15,text,true));
-        stx.addView(tv("本地搜索，发送前查资料进上下文",12,muted,false));
+        final TextView webSub=tv(aiWeb?"已开启 · 发送前查资料进上下文":"已关闭",12,muted,false);
+        stx.addView(webSub);
         stx.setLayoutParams(new LinearLayout.LayoutParams(0,
             ViewGroup.LayoutParams.WRAP_CONTENT,1));
         searchRow.addView(stx);
         Switch sw=styledSwitch();sw.setMinimumHeight(dp(40));sw.setChecked(aiWeb);
-        sw.setOnCheckedChangeListener((b,c)->{aiWeb=c;saveAiState();});
+        sw.setOnCheckedChangeListener((b,c)->{aiWeb=c;saveAiState();webSub.setText(c?"已开启 · 发送前查资料进上下文":"已关闭");});
         searchRow.addView(sw);
         searchCard.addView(searchRow);
         content.addView(searchCard);
         // entries card
         LinearLayout entries=col();
-        entries.setBackground(round(surface,UiTokens.RADIUS,border));
-        entries.setPadding(dp(6),dp(6),dp(6),dp(6));
+        entries.setPadding(dp(6),dp(2),dp(6),dp(2));
         LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
-        ep.topMargin=dp(10);entries.setLayoutParams(ep);
+        ep.topMargin=dp(2);entries.setLayoutParams(ep);
         entries.addView(yuSheetItem("term","MCP 服务器","内置与外部工具开关",()->{
             if(sheetRef[0]!=null)sheetRef[0].dismiss();showAiMcp();}));
         entries.addView(yuDividerIndent());
@@ -5449,7 +5684,7 @@ public class MainActivity extends Activity {
         for(AiCore.Session sess:aiSessions)for(AiCore.Msg m:sess.msgs)if(m.starred){
             n++;
             LinearLayout r=row();r.setPadding(dp(8),dp(8),dp(6),dp(8));
-            ToolIconView iv=new ToolIconView(this,"star",dark,0xFFF0A020);
+            ToolIconView iv=new ToolIconView(this,"star",dark,dark?0xFFF0A020:0xFF9A5B00);
             iv.setLayoutParams(new LinearLayout.LayoutParams(dp(16),dp(16)));
             r.addView(iv);
             r.addView(spacerW(10));
@@ -5498,10 +5733,10 @@ public class MainActivity extends Activity {
     // YuPy sketch sheet: hand-draw pad, clear, attach as image note
     void showSketchSheet(){
         LinearLayout list=col();
-        SketchView pad=new SketchView(this);
+        SketchView pad=new SketchView(this);pad.setDark(dark);
         pad.setLayoutParams(new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,dp(320)));
-        pad.setBackground(round(0xFFFFFFFF,12,border));
+        pad.setBackground(round(surface,12,border));
         list.addView(pad);
         LinearLayout btns=row();btns.setPadding(0,dp(10),0,0);
         Button clear=btn("清空",false);
@@ -5602,18 +5837,19 @@ public class MainActivity extends Activity {
         mrender[0]=()->{
         mlist.removeAllViews();
         String mq=msearch.getText().toString().trim().toLowerCase();
+        int[] shown={0};
         // favourites section
         boolean anyFav=false;
         for(AiCore.Provider p:aiProviders)if(p.enabled&&!p.favModels.isEmpty())anyFav=true;
         if(anyFav){
             mlist.addView(tv("收藏",13,muted,true));
             for(AiCore.Provider p:aiProviders)if(p.enabled)
-                for(String m:p.favModels)if(mq.length()==0||m.toLowerCase().contains(mq)||p.name.toLowerCase().contains(mq))mlist.addView(modelRow(p,m));
+                for(String m:p.favModels)if(mq.length()==0||m.toLowerCase().contains(mq)||p.name.toLowerCase().contains(mq)){mlist.addView(modelRow(p,m));shown[0]++;}
             mlist.addView(divider());
         }
         for(AiCore.Provider p:aiProviders){
             if(!p.enabled)continue;
-            TextView h=tv(p.name,11.5f,muted,true);h.setPadding(0,dp(8),0,dp(2));
+            TextView h=tv(p.name,11.5f,accent,true);h.setPadding(0,dp(8),0,dp(2));
             mlist.addView(h);
             if(p.models.isEmpty()){
                 TextView e=tv("未拉取模型，点此配置",12.5f,muted,false);
@@ -5622,8 +5858,14 @@ public class MainActivity extends Activity {
                 e.setOnClickListener(v->{if(sheetRef[0]!=null)sheetRef[0].dismiss();
                     showAiProviderEdit(fp);});
                 mlist.addView(e);
-            }else for(String m:p.models)if(mq.length()==0||m.toLowerCase().contains(mq)||p.name.toLowerCase().contains(mq))mlist.addView(modelRow(p,m));
+            }else for(String m:p.models)if(mq.length()==0||m.toLowerCase().contains(mq)||p.name.toLowerCase().contains(mq)){mlist.addView(modelRow(p,m));shown[0]++;}
         }
+        if(shown[0]==0){
+            TextView e=tv(mq.length()>0?"没有匹配的模型，换个关键词试试。"
+                :"还没有可用模型。\n到供应商里拉取并勾选模型，或启用已禁用的供应商。",
+                13,muted,false);
+            e.setLineSpacing(0,1.5f);e.setGravity(Gravity.CENTER);
+            e.setPadding(dp(8),dp(24),dp(8),dp(16));mlist.addView(e);}
         TextView mg=tv("管理供应商…",13,accent,false);
         mg.setPadding(dp(6),dp(12),0,dp(8));
         mg.setOnClickListener(v->{if(sheetRef[0]!=null)sheetRef[0].dismiss();
@@ -5646,10 +5888,12 @@ public class MainActivity extends Activity {
         lb.setLayoutParams(new LinearLayout.LayoutParams(0,
             ViewGroup.LayoutParams.WRAP_CONTENT,1));
         r.addView(lb);
-        if(cur)r.addView(tv("✓ ",14,accent,true));
+        if(cur){r.addView(tagChip("当前",onAccent,accentFill));r.addView(spacerW(4));}
         boolean fav=p.favModels.contains(m);
-        TextView star=tv(fav?"★":"☆",17,fav?0xFFF0A020:muted,false);
-        star.setPadding(dp(10),dp(4),dp(6),dp(4));
+        ToolIconView star=new ToolIconView(this,"star",dark,
+            fav?(dark?0xFFF0A020:0xFF9A5B00):muted);
+        star.setContentDescription(fav?"取消收藏":"收藏模型");
+        star.setLayoutParams(new LinearLayout.LayoutParams(dp(40),dp(40)));
         star.setOnClickListener(v->{
             if(p.favModels.contains(m))p.favModels.remove(m);else p.favModels.add(m);
             saveAiState();if(sheetRef[0]!=null)sheetRef[0].dismiss();aiModelPicker();});
@@ -5747,11 +5991,11 @@ public class MainActivity extends Activity {
                 boolean cur=sess.id.equals(aiSessionId);
                 LinearLayout r=row();r.setMinimumHeight(dp(48));
                 r.setPadding(dp(8),dp(4),dp(2),dp(4));
-                if(cur)r.setBackground(round(accentSoft,12,0));
+                if(cur)r.setBackground(round(accentSoft,6,0));
                 else r.setBackground(new RippleDrawable(
                     ColorStateList.valueOf(accentSoft),null,round(0xFFFFFFFF,12,0)));
                 LinearLayout tx=col();
-                TextView tt=tv(sess.title+(sess.pinned?"（主对话）":""),
+                TextView tt=tv(sess.title+(sess.pinned&&!sess.title.contains("主对话")?"（主对话）":""),
                     13.5f,text,cur||sess.pinned);
                 tt.setSingleLine(true);
                 tt.setEllipsize(null);
@@ -5953,7 +6197,7 @@ public class MainActivity extends Activity {
                     final ToolIconView thChev=new ToolIconView(
                         this,"chevron",dark,muted);
                     thChev.setLayoutParams(new LinearLayout.LayoutParams(
-                        dp(20),dp(20)));
+                        dp(UiTokens.CHEVRON_DP),dp(UiTokens.CHEVRON_DP)));
                     thRow.addView(thChev);
                     TextView th=tv(label,11.5f,muted,false);
                     th.setPadding(dp(4),0,0,0);
@@ -6050,7 +6294,7 @@ public class MainActivity extends Activity {
             hp.topMargin=dp(10);colE.addView(hello,hp);
             AiCore.Provider cp0=currentProvider();
             TextView sub=tv(cp0==null||cp0.model.length()==0
-                ?"还没有配置 AI 供应商，在 AI 设置里添加供应商、Key 并选择模型后即可聊天。"
+                ?"添加供应商并选择模型后，即可让我分析拓扑、排查不通。"
                 :"分析拓扑、排查不通、生成并下发配置，\n支持多轮追问，工具开启时能直接操作画板。",
                 13,muted,false);
             sub.setGravity(Gravity.CENTER);sub.setLineSpacing(0,1.4f);
@@ -6130,7 +6374,7 @@ public class MainActivity extends Activity {
                 this,"chevron",dark,muted);
             liveChev.setRotation(aiLiveThinkOpen?90f:0f);
             liveChev.setLayoutParams(new LinearLayout.LayoutParams(
-                dp(20),dp(20)));
+                dp(UiTokens.CHEVRON_DP),dp(UiTokens.CHEVRON_DP)));
             thRow.addView(liveChev);
             TextView th=tv("思考中 "+Md.fmtThink(
                 System.currentTimeMillis()-aiThinkStartAt),11.5f,muted,false);
@@ -6298,11 +6542,11 @@ public class MainActivity extends Activity {
             cell.setGravity(android.view.Gravity.CENTER_VERTICAL);
             if(a[1].equals("star")){
                 ToolIconView siv=new ToolIconView(this,"star",dark,
-                    m.starred?0xFFF0A020:muted);
+                    m.starred?(dark?0xFFF0A020:0xFF9A5B00):muted);
                 siv.setLayoutParams(new LinearLayout.LayoutParams(dp(16),dp(16)));
                 cell.addView(siv);}
             TextView t=tv(a[0],11,m.starred&&a[1].equals("star")
-                ?0xFFF0A020:muted,false);
+                ?(dark?0xFFF0A020:0xFF9A5B00):muted,false);
             t.setPadding(dp(2),dp(2),dp(12),dp(2));
             cell.addView(t);
             final String k=a[1];
@@ -6345,7 +6589,7 @@ public class MainActivity extends Activity {
             fail?(danger):(success),true);
         head.addView(st);
         ToolIconView chev=new ToolIconView(this,"chevron",dark,muted);
-        chev.setLayoutParams(new LinearLayout.LayoutParams(dp(20),dp(20)));
+        chev.setLayoutParams(new LinearLayout.LayoutParams(dp(UiTokens.CHEVRON_DP),dp(UiTokens.CHEVRON_DP)));
         head.addView(chev);
         card.addView(head);
         card.setOnClickListener(v->showToolDetail(m));
@@ -6517,7 +6761,7 @@ public class MainActivity extends Activity {
             else if(spn.kind.equals("iface"))col=0xFF6EE7B7;
             else if(spn.kind.equals("num"))col=0xFFF2A3C0;
             else if(spn.kind.equals("str"))col=0xFFA8E063;
-            else if(spn.kind.equals("comment"))col=0xFF718096;
+            else if(spn.kind.equals("comment"))col=0xFF8FA3B8;
             if(col!=0)sb.setSpan(
                 new android.text.style.ForegroundColorSpan(col),st,en,33);
             if(spn.kind.equals("kw"))sb.setSpan(
@@ -6894,6 +7138,8 @@ public class MainActivity extends Activity {
             }
         }
         Map<String,Object> args=AiCore.parseArgs(c.args);
+        if(args==null)return "错误：工具参数 JSON 损坏，已拒绝执行「"
+            +AiCore.toolLabel(c.name)+"」。请修正参数后重试。";
         if(c.name.equals("web_search"))return webSearch(AiCore.arg(args,"query"));
         if(c.name.startsWith("ext_"))return callExtTool(c.name,args);
         if(!cat.equals("read")){undoJson=Json.projectToJson(project);
@@ -6944,7 +7190,9 @@ public class MainActivity extends Activity {
             catch(Exception e){out[0]="错误："+e.getMessage();}
             finally{toolNavGuard=false;}
             latch.countDown();});
-        try{latch.await(30,TimeUnit.SECONDS);}catch(Exception e){}
+        boolean done=false;
+        try{done=latch.await(30,TimeUnit.SECONDS);}catch(Exception e){}
+        if(!done)return "错误：宿主工具执行超时（30s），结果未知，未假报成功";
         return out[0];
     }
     String aiHostOpUi(String name,Map<String,Object> a){
@@ -6957,11 +7205,12 @@ public class MainActivity extends Activity {
         if(name.equals("open_device_page")){
             Device d=project.devByName(AiCore.arg(a,"device"));
             if(d==null)return "错误：找不到设备「"+AiCore.arg(a,"device")+"」";
-            return "未打开设备页（工具执行期间禁止跳页，以免中断 AI 对话）："
+            return "错误：未打开设备页（工具执行期间禁止跳页，以免中断 AI 对话）："
                 +d.name+"（"+d.model()+"）配置请用 get_device_config 读取，"
                 +"不要重试 open_device_page。";}
         if(name.equals("fit_view")){
-            if(canvas!=null)fitCanvas();
+            if(canvas==null)return "错误：当前不在画布页，无法适配视图";
+            fitCanvas();
             return "已适配画布视图。";}
         if(name.equals("send_pdu")){
             Device src=project.devByName(AiCore.arg(a,"src"));
@@ -6973,24 +7222,40 @@ public class MainActivity extends Activity {
             if(src==null||dst==null)return "错误：找不到源/目标设备（可用设备名或已配置的 IP 地址）";
             String proto=AiCore.arg(a,"proto").toUpperCase();
             if(proto.length()==0)proto="ICMP";
-            int port=0;try{port=(int)Double.parseDouble(
-                String.valueOf(a.get("port")));}catch(Exception e){}
+            if(!proto.equals("ICMP")&&!proto.equals("TCP")&&!proto.equals("UDP"))
+                return "错误：proto 必须是 ICMP/TCP/UDP，收到「"+proto+"」";
+            int port=0;
+            if(a.get("port")!=null){
+                try{port=(int)Double.parseDouble(String.valueOf(a.get("port")));}
+                catch(Exception e){return "错误：port 必须是 0-65535 的数字";}
+                if(port<0||port>65535)return "错误：port 必须是 0-65535 的数字";}
+            if(!proto.equals("ICMP")&&port==0)
+                return "错误：TCP/UDP PDU 必须给出 port";
             PduRecord rec=new PduRecord(project.nextId++);
             rec.src=src.name;rec.dst=dst.name;rec.proto=proto;rec.port=port;
             rec.complex=!proto.equals("ICMP");
             project.pdus.add(rec);
+            SimResult sr=new Engine(project).complexPdu(src,dst,proto,port);
             firePdu(src,dst,proto,port);
             touch();
+            if(!sr.ok)return "错误：PDU 未到达："+sr.reason
+                +"（已记录并在后台模拟，可用 sim_step 看断点）";
             return "已发送 "+proto+" PDU "+src.name+" -> "+dst.name
-                +"，已在后台模拟（不跳页），可用 sim_step 单步。";}
+                +"，结果："+sr.reason+"，可用 sim_step 单步。";}
         if(name.equals("sim_step")){
             if(simSteps.isEmpty())return "错误：还没有模拟，先 send_pdu";
-            if(simIdx<simSteps.size()-1)simIdx++;
+            if(simIdx>=simSteps.size()-1)
+                return "错误：已在模拟最后一步（"+simSteps.size()+"/"
+                    +simSteps.size()+"），先 send_pdu 重新发送";
+            simIdx++;
             refreshSimPanel();
             return "模拟第 "+(simIdx+1)+"/"+simSteps.size()+" 步："
                 +simSteps.get(Math.min(simIdx,simSteps.size()-1));}
         if(name.equals("open_lab")||name.equals("reset_lab")){
             String q=name.equals("reset_lab")?curLabTitle:AiCore.arg(a,"lab");
+            if(q==null||q.trim().length()==0)
+                return "错误："+(name.equals("reset_lab")
+                    ?"当前没有打开的实验，无可重置":"lab 参数为空，请给出实验名");
             Lab lab=null;
             for(Lab l:Labs.allLabs())
                 if(l.title.equals(q)||l.id.equals(q)||l.title.contains(q)){lab=l;break;}
@@ -7028,14 +7293,15 @@ public class MainActivity extends Activity {
             String json=AiCore.arg(a,"json");
             try{Project p=Json.projectFromJson(json);
                 if(p.devices.isEmpty())return "错误：JSON 里没有设备，不是有效项目";
-                project=p;curLabTitle="";resetCanvasState();touch();showCanvas();
+                project=p;curLabTitle="";projectSwitchCleanup();resetCanvasState();touch();showCanvas();
                 return "已导入项目「"+p.name+"」（后台加载，不跳页）。\n"+AiCore.topologySummary(p);}
             catch(Exception e){return "错误：导入失败 "+e.getMessage();}}
         if(name.equals("delete_project")){
             String n=AiCore.arg(a,"name");
             for(File f:projectFiles())
                 if(f.getName().equals(n+".json")||f.getName().equals(n)){
-                    f.delete();return "已删除项目「"+n+"」。";}
+                    if(!f.delete())return "错误：删除项目「"+n+"」失败（文件仍存在）";
+                    return "已删除项目「"+n+"」。";}
             return "错误：找不到项目「"+n+"」";}
         if(name.equals("get_settings")){
             return "主题="+themeMode+" 密度="+(compact?"紧凑":"标准")
@@ -7189,62 +7455,147 @@ public class MainActivity extends Activity {
     }
 
     // ---------- providers ----------
+    // RikkaHub-style status tag: small square slight-round chip.
+    TextView tagChip(String label,int fg,int bgc){
+        TextView t=tv(label,11,fg,true);t.setSingleLine(true);
+        t.setPadding(dp(7),dp(2),dp(7),dp(2));
+        t.setBackground(round(bgc,4,0));return t;}
+    String providerQuery="";
     void showAiProviders(){draftScope="page:aiproviders";
         page="aiproviders";applyTheme();
         LinearLayout root=col();root.setBackgroundColor(bg);
         root.addView(blueAppBar("AI 供应商",true,null));
         LinearLayout body=col();body.setPadding(0,dp(4),0,dp(12));
-        if(aiProviders.isEmpty()){
-            TextView e=tv("还没有供应商。\n添加一个 OpenAI 兼容接口"
-                +"（地址如 https://api.openai.com/v1），填密钥后自动拉取模型。",
-                13,muted,false);
-            e.setLineSpacing(0,1.5f);e.setPadding(dp(14),dp(24),dp(14),dp(8));
-            body.addView(e);
-        }else{
-            LinearLayout g=card();
+        // search row (RikkaHub provider search), icon + flat input
+        LinearLayout srow=row();srow.setPadding(dp(14),dp(4),dp(14),dp(2));
+        ToolIconView sic=new ToolIconView(this,"search",dark,muted);
+        sic.setLayoutParams(new LinearLayout.LayoutParams(dp(22),dp(22)));
+        srow.addView(sic);srow.addView(spacerW(6));
+        EditText search=input("搜索供应商",providerQuery);
+        search.setLayoutParams(new LinearLayout.LayoutParams(0,dp(40),1));
+        srow.addView(search);body.addView(srow);
+        final LinearLayout listBox=col();body.addView(listBox);
+        final Runnable[] render=new Runnable[1];
+        render[0]=()->{
+            listBox.removeAllViews();
+            String q=providerQuery.trim().toLowerCase();
             AiCore.Provider cp=currentProvider();
+            int shown=0;
+            LinearLayout g=card();
             for(int i=0;i<aiProviders.size();i++){
-                AiCore.Provider p=aiProviders.get(i);
-                LinearLayout r=row();r.setMinimumHeight(dp(54));
+                AiCore.Provider pr=aiProviders.get(i);
+                if(q.length()>0&&!pr.name.toLowerCase().contains(q)
+                    &&!pr.baseUrl.toLowerCase().contains(q)
+                    &&!pr.model.toLowerCase().contains(q))continue;
+                shown++;
+                LinearLayout r=row();r.setMinimumHeight(dp(56));
                 r.setPadding(dp(2),dp(6),dp(2),dp(6));
                 r.setBackground(new RippleDrawable(
-                    ColorStateList.valueOf(accentSoft),null,round(0xFFFFFFFF,10,0)));
+                    ColorStateList.valueOf(accentSoft),null,round(0xFFFFFFFF,6,0)));
                 FrameLayout tile=new FrameLayout(this);
                 tile.setBackground(round(accentSoft,8,0));
                 ToolIconView iv=new ToolIconView(this,"spark",dark,
                     dark?0xFFA8CCFF:0xFF1756C4);
-                iv.setLayoutParams(new FrameLayout.LayoutParams(dp(26),dp(26)));
+                {FrameLayout.LayoutParams tlp4=new FrameLayout.LayoutParams(dp(26),dp(26));tlp4.gravity=Gravity.CENTER;iv.setLayoutParams(tlp4);}
                 tile.addView(iv);
                 r.addView(tile,new LinearLayout.LayoutParams(dp(26),dp(26)));
                 LinearLayout tx=col();tx.setPadding(dp(10),0,0,0);
-                tx.addView(tv(p.name+(cp!=null&&cp.id.equals(p.id)?"（当前）":""),
-                    14,text,true));
-                TextView sub=tv(p.baseUrl+" · "
-                    +(p.model.length()>0?p.model:"未选模型"),11.5f,muted,false);
-                sub.setSingleLine(true);
-                sub.setEllipsize(null);
-                tx.addView(sub);
+                boolean cur=cp!=null&&cp.id.equals(pr.id);
+                TextView nm=tv(pr.name,14,pr.enabled?text:muted,true);
+                nm.setSingleLine(true);nm.setEllipsize(null);
+                fitLabel(nm,Math.max(120,screenDpW()-170));
+                tx.addView(nm);
+                LinearLayout tags=row();tags.setPadding(0,dp(3),0,0);
+                tags.addView(tagChip(pr.enabled?"已启用":"已禁用",
+                    pr.enabled?(dark?0xFF7ED491:0xFF1B7A3D):muted,
+                    pr.enabled?(dark?0xFF17351F:0xFFDFF3E2):accentSoft));
+                tags.addView(spacerW(5));
+                tags.addView(tagChip(pr.models.size()+" 个模型",
+                    dark?0xFFA8CCFF:0xFF1756C4,accentSoft));
+                if(cur){tags.addView(spacerW(5));
+                    tags.addView(tagChip("当前",onAccent,accentFill));}
+                tx.addView(tags);
+                TextView sub=tv((pr.baseUrl.length()>0?pr.baseUrl:"未填地址")
+                    +" · "+(pr.model.length()>0?pr.model:"未选模型"),
+                    11.5f,muted,false);
+                sub.setSingleLine(true);sub.setEllipsize(null);
+                fitLabel(sub,Math.max(120,screenDpW()-120));
+                sub.setPadding(0,dp(3),0,0);tx.addView(sub);
                 tx.setLayoutParams(new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT,1));
-                r.addView(tx);r.addView(tv(" ›",15,muted,false));
-                final AiCore.Provider fp=p;
+                r.addView(tx);r.addView(tv(" ›",13,muted,false));
+                final AiCore.Provider fp=pr;
                 r.setOnClickListener(v->showAiProviderEdit(fp));
+                if(shown>1)g.addView(divider());
                 g.addView(r);
-                if(i<aiProviders.size()-1)g.addView(divider());
             }
-            body.addView(g);
-        }
+            if(shown==0){
+                TextView e=tv(aiProviders.isEmpty()
+                    ?"还没有供应商。\n点下方添加，选择预设或自定义 OpenAI 兼容接口，填密钥后拉取模型。"
+                    :"没有匹配「"+providerQuery+"」的供应商。",
+                    13,muted,false);
+                e.setLineSpacing(0,1.5f);e.setPadding(dp(14),dp(24),dp(14),dp(8));
+                listBox.addView(e);
+            }else listBox.addView(g);
+        };
+        render[0].run();
+        search.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence c,int a,int b,int d){}
+            public void onTextChanged(CharSequence c,int a,int b,int d){
+                providerQuery=c.toString();render[0].run();}
+            public void afterTextChanged(android.text.Editable e){}});
         Button add=btn("添加供应商",true);
         LinearLayout.LayoutParams alp=new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,dp(40));
         alp.setMargins(dp(14),dp(8),dp(14),0);add.setLayoutParams(alp);
-        add.setOnClickListener(v->{
-            AiCore.Provider p=new AiCore.Provider("新供应商","");
-            aiProviders.add(p);saveAiState();showAiProviderEdit(p);});
+        add.setOnClickListener(v->showAddProviderSheet());
         body.addView(add);
         root.addView(scroll(body),new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,0,1));
         setRoot(root);
+    }
+    // Add-provider bottom sheet with presets (RikkaHub style):
+    // nothing is saved until a preset/custom entry is tapped.
+    void showAddProviderSheet(){
+        LinearLayout box=sheetBox("添加供应商");
+        box.addView(sheetMsg("选择预设快速填地址，或自定义任意 OpenAI 兼容接口。密钥只保存在本机。"));
+        String[][] presets={
+            {"OpenAI","https://api.openai.com/v1"},
+            {"DeepSeek","https://api.deepseek.com/v1"},
+            {"硅基流动","https://api.siliconflow.cn/v1"},
+            {"OpenRouter","https://openrouter.ai/api/v1"},
+            {"月之暗面","https://api.moonshot.cn/v1"},
+            {"自定义",""}};
+        final AlertDialog[] ref=new AlertDialog[1];
+        for(String[] pre:presets){
+            LinearLayout r=row();r.setMinimumHeight(dp(48));
+            r.setPadding(dp(2),dp(4),dp(2),dp(4));
+            r.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(accentSoft),null,round(0xFFFFFFFF,6,0)));
+            FrameLayout tile=new FrameLayout(this);
+            tile.setBackground(round(accentSoft,8,0));
+            ToolIconView iv=new ToolIconView(this,
+                pre[0].equals("自定义")?"edit":"spark",dark,
+                dark?0xFFA8CCFF:0xFF1756C4);
+            {FrameLayout.LayoutParams tlp5=new FrameLayout.LayoutParams(dp(24),dp(24));tlp5.gravity=Gravity.CENTER;iv.setLayoutParams(tlp5);}
+            tile.addView(iv);
+            r.addView(tile,new LinearLayout.LayoutParams(dp(24),dp(24)));
+            LinearLayout tx=col();tx.setPadding(dp(10),0,0,0);
+            tx.addView(tv(pre[0],14,text,true));
+            if(pre[1].length()>0)tx.addView(tv(pre[1],11.5f,muted,false));
+            tx.setLayoutParams(new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,1));
+            r.addView(tx);r.addView(tv(" ›",13,muted,false));
+            r.setOnClickListener(v->{
+                if(ref[0]!=null)ref[0].dismiss();
+                AiCore.Provider p=new AiCore.Provider(
+                    pre[0].equals("自定义")?"新供应商":pre[0],pre[1]);
+                aiProviders.add(p);saveAiState();showAiProviderEdit(p);});
+            box.addView(r);box.addView(divider());
+        }
+        Button cancel=sheetSecondary("取消");box.addView(cancel);
+        ref[0]=showSheet(box);
+        cancel.setOnClickListener(v->ref[0].dismiss());
     }
     void showAiProviderEdit(AiCore.Provider p){
         draftScope="provider:"+p.id;page="aiprovider";applyTheme();
@@ -7338,7 +7689,7 @@ public class MainActivity extends Activity {
             body.addView(g);
             Button save=btn("保存并拉取模型",true);
             LinearLayout.LayoutParams slp=new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,dp(40));
+                ViewGroup.LayoutParams.MATCH_PARENT,dp((screenDpW()<350||getResources().getConfiguration().fontScale>1.15f)?54:40));
             slp.setMargins(dp(14),dp(8),dp(14),0);save.setLayoutParams(slp);
             save.setOnClickListener(v->{
                 p.name=nameE.getText().toString().trim();
@@ -7353,7 +7704,7 @@ public class MainActivity extends Activity {
             body.addView(save);
             Button test=btn("测试连接",false);
             LinearLayout.LayoutParams tlp=new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,dp(40));
+                ViewGroup.LayoutParams.MATCH_PARENT,dp((screenDpW()<350||getResources().getConfiguration().fontScale>1.15f)?54:40));
             tlp.setMargins(dp(14),dp(8),dp(14),0);test.setLayoutParams(tlp);
             test.setOnClickListener(v->{
                 p.baseUrl=AiCore.normalizeBase(urlE.getText().toString());
@@ -7362,7 +7713,7 @@ public class MainActivity extends Activity {
             body.addView(test);
             Button delKey=btn("删除已存 Key",false);
             LinearLayout.LayoutParams dklp=new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,dp(40));
+                ViewGroup.LayoutParams.MATCH_PARENT,dp((screenDpW()<350||getResources().getConfiguration().fontScale>1.15f)?54:40));
             dklp.setMargins(dp(14),dp(8),dp(14),0);delKey.setLayoutParams(dklp);
             delKey.setOnClickListener(v->confirmDialog("删除已存 Key",
                 "删除后需重新填写密钥才能聊天。",()->{
@@ -7370,7 +7721,7 @@ public class MainActivity extends Activity {
             body.addView(delKey);
             Button del=btn("删除供应商",false);
             LinearLayout.LayoutParams dlp=new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,dp(40));
+                ViewGroup.LayoutParams.MATCH_PARENT,dp((screenDpW()<350||getResources().getConfiguration().fontScale>1.15f)?54:40));
             dlp.setMargins(dp(14),dp(8),dp(14),0);del.setLayoutParams(dlp);
             del.setTextColor(danger);
             del.setOnClickListener(v->confirmDialog("删除供应商",
@@ -7385,7 +7736,7 @@ public class MainActivity extends Activity {
             body.removeAllViews();
             LinearLayout g=card();
             if(p.models.isEmpty()){
-                TextView e=tv("暂无模型，正在拉取或点下方刷新。",13,muted,false);
+                TextView e=tv("暂无已添加模型。\n点下方「拉取模型」勾选添加，或手动添加。",13,muted,false);
                 e.setPadding(0,dp(8),0,dp(8));g.addView(e);
             }
             for(int i=0;i<p.models.size();i++){
@@ -7430,7 +7781,7 @@ public class MainActivity extends Activity {
             body.addView(g);
             Button manual=btn("＋ 手动添加模型",false);
             LinearLayout.LayoutParams mlp=new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,dp(40));
+                ViewGroup.LayoutParams.MATCH_PARENT,dp((screenDpW()<350||getResources().getConfiguration().fontScale>1.15f)?54:40));
             mlp.setMargins(dp(14),dp(8),dp(14),0);manual.setLayoutParams(mlp);
             manual.setOnClickListener(v->inputDialog("手动添加模型","模型名","",n->{
                 String mm=n.trim();
@@ -7445,7 +7796,7 @@ public class MainActivity extends Activity {
             body.addView(manual);
             Button refresh=btn("拉取模型（勾选添加）",false);
             LinearLayout.LayoutParams rlp=new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,dp(40));
+                ViewGroup.LayoutParams.MATCH_PARENT,dp((screenDpW()<350||getResources().getConfiguration().fontScale>1.15f)?54:40));
             rlp.setMargins(dp(14),dp(8),dp(14),0);refresh.setLayoutParams(rlp);
             refresh.setOnClickListener(v->fetchModels(p,()->showModels[0].run()));
             body.addView(refresh);
@@ -7477,10 +7828,10 @@ public class MainActivity extends Activity {
             EditText proxyE=input("127.0.0.1:7890",p.proxy);g.addView(proxyE);
             g.addView(tv("自定义请求头（每行 名称: 值）",12,muted,true));
             EditText headE=input("X-Custom: value",p.extraHeaders);
-            headE.setMinLines(2);g.addView(headE);
+            multiInput(headE,2);g.addView(headE);
             g.addView(tv("自定义请求体 JSON（合并发送，model/messages 等受保护）",12,muted,true));
             EditText bodyE=input("{\"top_p\":0.9}",p.customBody);
-            bodyE.setMinLines(2);g.addView(bodyE);
+            multiInput(bodyE,2);g.addView(bodyE);
             String[][] sws={{"Response API（/responses）","resp"},
                 {"回传历史思考过程","pass"},{"获取账户余额","bal"}};
             for(String[] sw:sws){
@@ -7506,7 +7857,7 @@ public class MainActivity extends Activity {
             g.addView(hint);body.addView(g);
             Button save=btn("保存高级设置",true);
             LinearLayout.LayoutParams slp=new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,dp(40));
+                ViewGroup.LayoutParams.MATCH_PARENT,dp((screenDpW()<350||getResources().getConfiguration().fontScale>1.15f)?54:40));
             slp.setMargins(dp(14),dp(8),dp(14),0);save.setLayoutParams(slp);
             save.setOnClickListener(v->{
                 p.temperature=tempE.getText().toString().trim();
@@ -7617,7 +7968,9 @@ public class MainActivity extends Activity {
             final String fm=msg;
             runOnUiThread(()->infoDialog("账户余额",
                 fm==null?"接口不支持余额查询。":fm));}).start();}
+    final java.util.HashSet<String> netBusy=new java.util.HashSet<String>();
     void testProvider(AiCore.Provider p){
+        if(!netBusy.add("test:"+p.id)){notify("正在测试连接，请稍候");return;}
         notify("正在测试连接…");
         new Thread(()->{try{
             String body=httpGet(AiCore.modelsUrl(p.baseUrl),p.apiKey);
@@ -7625,13 +7978,15 @@ public class MainActivity extends Activity {
             runOnUiThread(()->infoDialog("连接成功",
                 "接口可用，返回 "+ms.size()+" 个模型。"));
         }catch(Exception e){runOnUiThread(()->infoDialog("连接失败",
-            e.getMessage()==null?""+e:e.getMessage()));}}).start();}
+            e.getMessage()==null?""+e:e.getMessage()));}
+        finally{netBusy.remove("test:"+p.id);}}).start();}
     // Fetch offers models; nothing is added until the user ticks
     // and confirms. Refresh never clears/overwrites added models,
     // favourites, the default, or per-model edits.
     void fetchModels(AiCore.Provider p,Runnable after){
         if(p.baseUrl.trim().length()==0){
             notify("请先填写接口地址");return;}
+        if(!netBusy.add("fetch:"+p.id)){notify("正在拉取模型，请稍候");return;}
         notify("正在拉取模型…");
         new Thread(()->{
             try{
@@ -7647,7 +8002,7 @@ public class MainActivity extends Activity {
                 if(msg.length()>90)msg=msg.substring(0,90);
                 final String fm=msg;
                 runOnUiThread(()->notify("拉取模型失败："+fm));
-            }
+            }finally{netBusy.remove("fetch:"+p.id);}
         }).start();
     }
     void showModelPickSheet(AiCore.Provider p,
@@ -7798,7 +8153,8 @@ public class MainActivity extends Activity {
             tx.addView(tv(e.name.length()>0?e.name:e.content,13.5f,text,false));
             TextView sub=tv(e.content+(e.keywords.length()>0?" · 关键词："+e.keywords:""),
                 11.5f,muted,false);
-            sub.setSingleLine(false);sub.setMaxLines(2); // wrap, no h-scroll
+            sub.setSingleLine(false);
+            sub.setMaxLines(4); // preview cap; full text in edit sheet
             tx.addView(sub);
             tx.setLayoutParams(new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT,1));
@@ -7806,6 +8162,8 @@ public class MainActivity extends Activity {
             final AiExt.Ext fe=e;
             if(kind.equals("quick")){
                 TextView send=tv("发送",12.5f,accent,true);
+                send.setGravity(Gravity.CENTER);
+                send.setMinWidth(dp(44));send.setMinimumHeight(dp(40));
                 send.setPadding(dp(10),dp(8),dp(4),dp(8));
                 send.setOnClickListener(v->{showAiChat("");sendAi(fe.content);});
                 r.addView(send);
@@ -7818,7 +8176,7 @@ public class MainActivity extends Activity {
             r.setOnClickListener(v->editExt(fe,kind));
             g.addView(r);g.addView(divider());
         }
-        if(!any)g.addView(tv("暂无",13,muted,false));
+        if(!any){TextView e=tv("暂无条目。\n点下方「新增」添加，开启后会注入 AI 对话。",13,muted,false);e.setLineSpacing(0,1.5f);e.setPadding(dp(2),dp(16),dp(2),dp(8));g.addView(e);}
         body.addView(g);
         Button add=btn("＋ 新增"+AiExt.extLabel(kind),false);
         LinearLayout.LayoutParams alp=new LinearLayout.LayoutParams(
@@ -7839,7 +8197,7 @@ public class MainActivity extends Activity {
             :kind.equals("mode")?"注入的提示词，如：始终用表格回答"
             :kind.equals("world")?"条目内容，如：实验网段是 192.168.1.0/24"
             :"技能说明，如：排障先给思路再下命令",e.content);
-        contentE.setMinLines(3);list.addView(contentE);
+        multiInput(contentE,3);list.addView(contentE);
         EditText kwE=null;
         if(kind.equals("world")){kwE=input("触发关键词（逗号分隔，可空）",e.keywords);list.addView(kwE);}
         final EditText fkw=kwE;
@@ -7862,7 +8220,7 @@ public class MainActivity extends Activity {
             del.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,dp(40)));
             del.setOnClickListener(v->confirmDialog("删除","删除「"+e.name+"」？",()->{
-                aiExts.remove(e);saveAiState();showAiExtensions(kind);}));
+                aiExts.remove(e);saveAiState();if(sheetRef[0]!=null)sheetRef[0].dismiss();showAiExtensions(kind);}));
             list.addView(del);
         }
         showCategorizedSheet((isNew?"新增":"编辑")+AiExt.extLabel(kind),"",list);
@@ -7899,17 +8257,32 @@ public class MainActivity extends Activity {
             tile.setBackground(round(accentSoft,8,0));
             ToolIconView aiv=new ToolIconView(this,"spark",dark,
                 dark?0xFFA8CCFF:0xFF1756C4);
-            aiv.setLayoutParams(new FrameLayout.LayoutParams(dp(26),dp(26)));
+            {FrameLayout.LayoutParams tlp6=new FrameLayout.LayoutParams(dp(26),dp(26));tlp6.gravity=Gravity.CENTER;aiv.setLayoutParams(tlp6);}
             tile.addView(aiv);
             r.addView(tile,new LinearLayout.LayoutParams(dp(26),dp(26)));
             LinearLayout tx=col();tx.setPadding(dp(10),0,0,0);
-            tx.addView(tv(a.name,14,text,cur!=null&&a.id.equals(cur.id)));
-            tx.addView(tv(a.prompt.length()>0?a.prompt:"默认系统提示词",11.5f,muted,false));
+            LinearLayout nameRow=row();
+            TextView an=tv(a.name,14,text,cur!=null&&a.id.equals(cur.id));
+            an.setSingleLine(true);an.setEllipsize(null);
+            fitLabel(an,Math.max(100,screenDpW()-220));
+            nameRow.addView(an);
+            if(cur!=null&&a.id.equals(cur.id)){
+                nameRow.addView(spacerW(6));
+                nameRow.addView(tagChip("当前",onAccent,accentFill));}
+            tx.addView(nameRow);
+            TextView ap=tv(a.prompt.length()>0?a.prompt:"默认系统提示词",11.5f,muted,false);
+            ap.setSingleLine(true);ap.setEllipsize(null);
+            fitLabel(ap,Math.max(120,screenDpW()-150));
+            tx.addView(ap);
             tx.setLayoutParams(new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT,1));
             r.addView(tx);
-            if(cur!=null&&a.id.equals(cur.id))r.addView(tv("✓",16,accent,true));
             final AiExt.Assistant fa=a;
+            ToolIconView editBtn=yuIconBtn("edit");
+            editBtn.setContentDescription("编辑助手");
+            editBtn.setLayoutParams(new LinearLayout.LayoutParams(dp(40),dp(40)));
+            editBtn.setOnClickListener(v->editAssistant(fa));
+            r.addView(editBtn);
             r.setOnClickListener(v->{aiAssistantId=fa.id;saveAiState();showAiAssistants();});
             r.setOnLongClickListener(v->{editAssistant(fa);return true;});
             g.addView(r);g.addView(divider());
@@ -7931,7 +8304,7 @@ public class MainActivity extends Activity {
         LinearLayout list=col();
         EditText nameE=input("助手名称",a.name);list.addView(nameE);
         EditText promptE=input("助手提示词（叠加到系统提示词）",a.prompt);
-        promptE.setMinLines(3);list.addView(promptE);
+        multiInput(promptE,3);list.addView(promptE);
         Button save=btn("保存",true);
         save.setLayoutParams(new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,dp(40)));
@@ -7949,7 +8322,7 @@ public class MainActivity extends Activity {
             del.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,dp(42)));
             del.setOnClickListener(v->confirmDialog("删除助手","删除「"+a.name+"」？",()->{
-                aiAssistants.remove(a);saveAiState();showAiAssistants();}));
+                aiAssistants.remove(a);saveAiState();if(sheetRef[0]!=null)sheetRef[0].dismiss();showAiAssistants();}));
             list.addView(del);
         }
         showCategorizedSheet(isNew?"新增助手":"编辑助手","",list);
@@ -8161,7 +8534,7 @@ public class MainActivity extends Activity {
             body.addView(g);
             Button clr=btn("清空记录",false);
             LinearLayout.LayoutParams clp=new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,dp(40));
+                ViewGroup.LayoutParams.MATCH_PARENT,dp((screenDpW()<350||getResources().getConfiguration().fontScale>1.15f)?54:40));
             clp.setMargins(dp(14),dp(8),dp(14),0);clr.setLayoutParams(clp);
             clr.setTextColor(danger);
             clr.setOnClickListener(v->confirmDialog("清空记录",
@@ -8265,7 +8638,8 @@ public class MainActivity extends Activity {
         btile.setBackground(round(accentSoft,8,0));
         ToolIconView biv=new ToolIconView(this,"term",dark,
             dark?0xFFA8CCFF:0xFF1756C4);
-        biv.setLayoutParams(new FrameLayout.LayoutParams(dp(26),dp(26)));
+        FrameLayout.LayoutParams bip=new FrameLayout.LayoutParams(dp(26),dp(26));
+        bip.gravity=Gravity.CENTER;biv.setLayoutParams(bip);
         btile.addView(biv);
         br.addView(btile,new LinearLayout.LayoutParams(dp(30),dp(30)));
         LinearLayout btx=col();btx.setPadding(dp(10),0,0,0);
@@ -8276,11 +8650,16 @@ public class MainActivity extends Activity {
             ViewGroup.LayoutParams.WRAP_CONTENT,1));
         br.addView(btx);
         ToolIconView bch=new ToolIconView(this,"chevron",dark,muted);
-        bch.setLayoutParams(new LinearLayout.LayoutParams(dp(20),dp(20)));
+        bch.setLayoutParams(new LinearLayout.LayoutParams(dp(UiTokens.CHEVRON_DP),dp(UiTokens.CHEVRON_DP)));
         br.addView(bch);
         br.setOnClickListener(v->showAiTools());
         builtin.addView(br);body.addView(builtin);
-        if(!aiExtServers.isEmpty()){
+        if(aiExtServers.isEmpty()){
+            TextView e=tv("未找到 MCP 服务器\n添加一个即可开始使用，验证后工具会加入 AI 工具列表。",
+                13,muted,false);
+            e.setLineSpacing(0,1.5f);e.setGravity(Gravity.CENTER);
+            e.setPadding(dp(14),dp(28),dp(14),dp(20));body.addView(e);
+        }else{
             LinearLayout g=card();
             for(int i=0;i<aiExtServers.size();i++){
                 String[] srv=aiExtServers.get(i);
@@ -8334,6 +8713,8 @@ public class MainActivity extends Activity {
         setRoot(root);
     }
     void verifyMcp(String[] srv){
+        if(!netBusy.add("mcp:"+srv[0]+"|"+srv[1])){
+            notify("正在验证该服务器，请稍候");return;}
         notify("正在验证 MCP 服务器…");
         new Thread(()->{
             try{
@@ -8382,7 +8763,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(()->infoDialog("MCP 验证失败",
                     (e.getMessage()==null?e.toString():e.getMessage())
                     +"\n检查地址是否为 Streamable HTTP MCP endpoint。"));
-            }
+            }finally{netBusy.remove("mcp:"+srv[0]+"|"+srv[1]);}
         }).start();
     }
     String jsonOf(Object o){

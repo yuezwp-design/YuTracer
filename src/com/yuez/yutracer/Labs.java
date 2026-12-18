@@ -473,6 +473,28 @@ class Labs {
     // via the engine. Returns rows {objective, "1"/"0", detail}.
     // one course goal spec -> {label,"1"/"0",detail}; real engine checks,
     // including negative goals (VLAN isolation must NOT ping)
+    static boolean dhcpDone(Device pc){
+        if(pc==null||!"dhcp".equals(pc.pcMode))return false;
+        Iface f=pc.iface("FastEthernet0");
+        return f!=null&&f.hasIp()&&!f.ip.startsWith("169.254.")
+            &&pc.gateway.length()>0;}
+    static int endAccessVlan(Project p,Device pc){
+        if(pc==null)return -1;
+        java.util.ArrayDeque<Device> qq=new java.util.ArrayDeque<Device>();
+        java.util.HashSet<Integer> seen=new java.util.HashSet<Integer>();
+        qq.add(pc);seen.add(pc.id);
+        while(!qq.isEmpty()){
+            Device cur=qq.poll();
+            for(Link l:p.links){
+                int oid=l.aDev==cur.id?l.bDev:(l.bDev==cur.id?l.aDev:-1);
+                if(oid<0||seen.contains(oid))continue;
+                String oif=l.aDev==cur.id?l.bIf:l.aIf;
+                Device other=p.dev(oid);if(other==null)continue;
+                Iface of=other.iface(oif);if(of==null)continue;
+                if(other.type==DevType.SWITCH&&!of.routed
+                        &&!"trunk".equals(of.swMode))return of.accessVlan;
+                if(other.type==DevType.HUB){seen.add(oid);qq.add(other);}}}
+        return -1;}
     static String[] checkGoal(String[] g,Project p,Engine e){
         String label=g[0],spec=g[1];boolean ok=false;String detail="";
         try{
@@ -481,16 +503,34 @@ class Labs {
                 String[] parts=spec.substring(spec.indexOf(':')+1).split(">");
                 Device pc=p.devByName(parts[0]);
                 if(pc==null)detail="找不到设备 "+parts[0]+"（是否打开了本实验拓扑？）";
-                else{SimResult r=e.ping(pc,parts[1]);ok=(r.ok==want);
-                    detail=r.ok?"ping 通，路径："+joinHops(r.hops)
-                        :"不通："+r.reason;
-                    if(!want&&r.ok)detail+="（本目标要求隔离不通，说明 VLAN 还没划对）";}}
+                else{SimResult r=e.ping(pc,parts[1]);
+                    if(want){ok=r.ok;
+                        detail=r.ok?"ping 通，路径："+joinHops(r.hops)
+                            :"不通："+r.reason;}
+                    else{
+                        // Isolation only counts with positive evidence:
+                        // both ends really in different access VLANs.
+                        // A dead link / shutdown / wrong IP is not VLAN
+                        // isolation and must not turn green.
+                        Device dst=e.deviceByIp(parts[1]);
+                        int sv=endAccessVlan(p,pc);
+                        int tv=dst==null?-1:endAccessVlan(p,dst);
+                        ok=!r.ok&&sv>0&&tv>0&&sv!=tv;
+                        detail=r.ok?"ping 通了（本目标要求隔离不通，说明 VLAN 还没划对）"
+                            :ok?"不通且已确认隔离："+pc.name+" 在 VLAN "+sv
+                                +"，目标在 VLAN "+tv
+                            :"不通，但未确认是 VLAN 隔离（"+pc.name+" VLAN "
+                                +(sv>0?""+sv:"未知")+"，目标 VLAN "
+                                +(tv>0?""+tv:"未知")+"；断线/shutdown/错 IP 不算隔离达成）："
+                                +r.reason;}}}
             else if(spec.startsWith("route:")){
                 String[] parts=spec.split(":");
                 Device d=p.devByName(parts[1]);
                 if(d==null)detail="找不到设备 "+parts[1];
                 else{for(RouteEntry r:e.routes(d))
-                        if(r.net.equals(parts[3])&&r.code.equals(parts[2]))ok=true;
+                        if(r.net.equals(parts[3])&&r.code.equals(parts[2])
+                            &&Ip.prefixLen(r.mask)<=24
+                            &&(r.nextHop.length()>0||r.iface.length()>0))ok=true;
                     detail=ok?d.name+" 路由表含 "+parts[2]+" "+parts[3]
                         :d.name+" 路由表还没有 "+parts[2]+" 路由到 "+parts[3]
                          +"（show ip route 查看，检查配置是否完整）";}}
@@ -531,8 +571,7 @@ class Labs {
                 ok=pc!=null&&pc.iface("FastEthernet0")!=null
                     &&pc.iface("FastEthernet0").hasIp()&&e.fetchWeb(pc,parts[1]).ok;}
             else if(v.startsWith("DHCP:")){Device pc=p.devByName(v.substring(5));
-                ok=pc!=null&&pc.iface("FastEthernet0")!=null
-                    &&pc.iface("FastEthernet0").hasIp()&&pc.gateway.length()>0;}
+                ok=dhcpDone(pc);}
             else if(v.startsWith("WEB:")){String[] parts=v.substring(4).split(">");
                 Device pc=p.devByName(parts[0]);
                 ok=pc!=null&&e.fetchWeb(pc,parts[1]).ok;}
@@ -544,7 +583,10 @@ class Labs {
         if(st.length>2)st[2]=ok?1:0;
         return st;
     }
-    static ArrayList<String[]> checkResults(Lab lab,Project p){
+    static ArrayList<String[]> checkResults(Lab lab,Project orig){
+        // Checking must never mutate the student's topology
+        // (DHCP goals used to allocate / APIPA-rewrite real IPs).
+        Project p=Json.projectFromJson(Json.projectToJson(orig));
         ArrayList<String[]> rows=new ArrayList<String[]>();
         if(!lab.goals.isEmpty()){
             Engine e=new Engine(p);
@@ -561,14 +603,17 @@ class Labs {
             if(v.startsWith("DHCPWEB:")){String[] parts=v.substring(8).split(">");
                 Device pc=p.devByName(parts[0]);
                 if(pc==null)detail="找不到设备 "+parts[0];
-                else{String msg=e.dhcpRequest(pc);
-                    Engine.WebResult wr=e.fetchWeb(pc,parts[1]);
-                    ok=wr.ok;detail=msg+"；"+(wr.ok?"已打开 "+parts[1]:wr.reason);}}
+                else{Engine.WebResult wr=e.fetchWeb(pc,parts[1]);
+                    ok=dhcpDone(pc)&&wr.ok;
+                    detail=(dhcpDone(pc)?"已通过 DHCP 获取地址"
+                        :"尚未通过 DHCP 获取地址（在 PC 的 IP 配置/命令行执行 DHCP 获取，检查不代做）")
+                        +"；"+(wr.ok?"已打开 "+parts[1]:wr.reason);}}
             else if(v.startsWith("DHCP:")){Device pc=p.devByName(v.substring(5));
                 if(pc==null)detail="找不到设备 "+v.substring(5);
-                else{String msg=e.dhcpRequest(pc);
-                    ok=pc.iface("FastEthernet0")!=null&&pc.iface("FastEthernet0").hasIp()
-                        &&pc.gateway.length()>0;detail=msg;}}
+                else{ok=dhcpDone(pc);
+                    detail=ok?"已通过 DHCP 获取 "+pc.iface("FastEthernet0").ip
+                        +"，网关 "+pc.gateway
+                        :"尚未通过 DHCP 获取地址（静态 IP 不算；在 PC 上执行 DHCP 获取后再检查，检查不代做）";}}
             else if(v.startsWith("WEB:")){String[] parts=v.substring(4).split(">");
                 Device pc=p.devByName(parts[0]);
                 if(pc==null)detail="找不到设备 "+parts[0];

@@ -136,7 +136,10 @@ class Json {
                 b.append(q(e.getKey())).append(":[");boolean f3=true;for(AclRule r:e.getValue()){if(!f3)b.append(",");f3=false;
                 b.append("{\"seq\":").append(r.seq).append(",\"permit\":").append(r.permit).append(",\"srcNet\":").append(q(r.srcNet))
                  .append(",\"srcWild\":").append(q(r.srcWild)).append(",\"dstNet\":").append(q(r.dstNet)).append(",\"dstWild\":").append(q(r.dstWild))
-                 .append(",\"anySrc\":").append(r.anySrc).append(",\"anyDst\":").append(r.anyDst).append("}");}b.append("]");}b.append("}");
+                 .append(",\"anySrc\":").append(r.anySrc).append(",\"anyDst\":").append(r.anyDst)
+                 .append(",\"proto\":").append(q(r.proto)).append(",\"portOp\":").append(q(r.portOp))
+                 .append(",\"port\":").append(r.port).append(",\"established\":").append(r.established)
+                 .append(",\"log\":").append(r.log).append("}");}b.append("]");}b.append("}");
             b.append(",\"dhcpPools\":{");f2=true;for(Map.Entry<String,DhcpPool> e:d.dhcpPools.entrySet()){if(!f2)b.append(",");f2=false;DhcpPool pp=e.getValue();
                 b.append(q(e.getKey())).append(":{\"net\":").append(q(pp.net)).append(",\"mask\":").append(q(pp.mask))
                  .append(",\"gateway\":").append(q(pp.gateway)).append(",\"dns\":").append(q(pp.dns)).append(",\"enabled\":").append(pp.enabled).append("}");}b.append("}");
@@ -191,43 +194,89 @@ class Json {
     }
 
     // ---- minimal JSON parser ----
-    static class P{String s;int i;P(String s){this.s=s;}
+    static class P{String s;int i;int depth;boolean strict;P(String s){this.s=s==null?"":s;
+            if(this.s.length()>4000000)throw new IllegalArgumentException("JSON 过大");}
         void ws(){while(i<s.length()&&s.charAt(i)<=' ')i++;}
-        Object val(){ws();if(i>=s.length())return null;char c=s.charAt(i);
+        Object val(){ws();if(i>=s.length()){
+                if(strict)throw new IllegalArgumentException("JSON 不完整");
+                return null;}char c=s.charAt(i);
+            if(++depth>64)throw new IllegalArgumentException("JSON 嵌套过深");
+            try{return valInner(c);}finally{depth--;}}
+        Object valInner(char c){
             if(c=='{'){i++;LinkedHashMap<String,Object> m=new LinkedHashMap<String,Object>();ws();
                 if(i<s.length()&&s.charAt(i)=='}'){i++;return m;}
-                while(true){ws();String k=(String)val();ws();if(i<s.length()&&s.charAt(i)==':')i++;Object v=val();m.put(k,v);ws();
-                    if(i<s.length()&&s.charAt(i)==','){i++;continue;}if(i<s.length()&&s.charAt(i)=='}')i++;break;}return m;}
+                while(true){ws();Object ko=val();if(!(ko instanceof String))throw new IllegalArgumentException("JSON 对象键必须是字符串");String k=(String)ko;ws();
+                    if(i<s.length()&&s.charAt(i)==':')i++;
+                    else if(strict)throw new IllegalArgumentException("JSON 对象缺少冒号");
+                    Object v=val();m.put(k,v);ws();
+                    if(i<s.length()&&s.charAt(i)==','){i++;continue;}
+                    if(i<s.length()&&s.charAt(i)=='}'){i++;break;}
+                    if(strict)throw new IllegalArgumentException("JSON 对象未闭合");
+                    break;}return m;}
             if(c=='['){i++;ArrayList<Object> l=new ArrayList<Object>();ws();
                 if(i<s.length()&&s.charAt(i)==']'){i++;return l;}
-                while(true){l.add(val());ws();if(i<s.length()&&s.charAt(i)==','){i++;continue;}
-                    if(i<s.length()&&s.charAt(i)==']')i++;break;}return l;}
-            if(c=='"'){i++;StringBuilder b=new StringBuilder();
-                while(i<s.length()){char ch=s.charAt(i++);if(ch=='"')break;
+                while(true){l.add(val());ws();
+                    if(i<s.length()&&s.charAt(i)==','){i++;continue;}
+                    if(i<s.length()&&s.charAt(i)==']'){i++;break;}
+                    if(strict)throw new IllegalArgumentException("JSON 数组未闭合");
+                    break;}return l;}
+            if(c=='"'){i++;StringBuilder b=new StringBuilder();boolean closed=false;
+                while(i<s.length()){char ch=s.charAt(i++);if(ch=='"'){closed=true;break;}
                     if(ch=='\\'&&i<s.length()){char e=s.charAt(i++);
                         if(e=='n')b.append('\n');else if(e=='r')b.append('\r');else if(e=='t')b.append('\t');
-                        else if(e=='u'&&i+4<=s.length()){b.append((char)Integer.parseInt(s.substring(i,i+4),16));i+=4;}
+                        else if(e=='u'){if(i+4>s.length())throw new IllegalArgumentException("JSON \\u 转义不完整");
+                        try{b.append((char)Integer.parseInt(s.substring(i,i+4),16));}
+                        catch(NumberFormatException ex){throw new IllegalArgumentException("JSON \\u 转义非法");}i+=4;}
                         else b.append(e);}
-                    else b.append(ch);}return b.toString();}
+                    else b.append(ch);}
+                if(strict&&!closed)throw new IllegalArgumentException("JSON 字符串未闭合");
+                return b.toString();}
             if(s.startsWith("true",i)){i+=4;return Boolean.TRUE;}
             if(s.startsWith("false",i)){i+=5;return Boolean.FALSE;}
             if(s.startsWith("null",i)){i+=4;return null;}
             int st=i;while(i<s.length()&&"-+0123456789.eE".indexOf(s.charAt(i))>=0)i++;
-            try{return Double.parseDouble(s.substring(st,i));}catch(Exception e){return null;}}}
+            try{return Double.parseDouble(s.substring(st,i));}
+            catch(Exception e){if(strict)throw new IllegalArgumentException("JSON 值无效");
+                return null;}}}
     @SuppressWarnings("unchecked") static Map<String,Object> map(Object o){return o instanceof Map?(Map<String,Object>)o:new LinkedHashMap<String,Object>();}
     @SuppressWarnings("unchecked") static List<Object> list(Object o){return o instanceof List?(List<Object>)o:new ArrayList<Object>();}
-    static String str(Map<String,Object> m,String k){Object o=m.get(k);return o==null?"":o.toString();}
+    static String str(Map<String,Object> m,String k){Object o=m.get(k);
+        return o==null||o instanceof Map||o instanceof List?"":o.toString();}
     static boolean bool(Map<String,Object> m,String k,boolean def){Object o=m.get(k);return o instanceof Boolean?(Boolean)o:def;}
-    static int num(Map<String,Object> m,String k,int def){Object o=m.get(k);return o instanceof Number?((Number)o).intValue():def;}
-    static float fnum(Map<String,Object> m,String k,float def){Object o=m.get(k);return o instanceof Number?((Number)o).floatValue():def;}
+    static int num(Map<String,Object> m,String k,int def){Object o=m.get(k);
+        if(!(o instanceof Number))return def;double v=((Number)o).doubleValue();
+        if(Double.isNaN(v)||Double.isInfinite(v))return def;
+        return (int)Math.max(-1000000,Math.min(1000000,v));}
+    static float fnum(Map<String,Object> m,String k,float def){Object o=m.get(k);
+        if(!(o instanceof Number))return def;double v=((Number)o).doubleValue();
+        return Double.isNaN(v)||Double.isInfinite(v)?def:(float)v;}
+    static List<Object> reqList(Map<String,Object> m,String k,int cap){
+        Object o=m.get(k);if(o==null)return new ArrayList<Object>();
+        if(!(o instanceof List))throw new IllegalArgumentException("项目文件字段 "+k+" 必须是数组");
+        List<Object> l=list(o);
+        if(l.size()>cap)throw new IllegalArgumentException("项目文件字段 "+k+" 条目过多（>"+cap+"）");
+        return l;}
 
     static Project projectFromJson(String json){
-        Object root=new P(json).val();Map<String,Object> m=map(root);
+        Object root=new P(json).val();
+        if(!(root instanceof Map))throw new IllegalArgumentException("项目文件不是有效的 YuTracer JSON");
+        Map<String,Object> m=map(root);
         Project p=new Project();p.name=str(m,"name");if(p.name.length()==0)p.name="导入项目";
         p.nextId=num(m,"nextId",1);p.showGrid=bool(m,"showGrid",true);
-        for(Object o:list(m.get("devices"))){Map<String,Object> dm=map(o);
-            DevType t;try{t=DevType.valueOf(str(dm,"type"));}catch(Exception e){t=DevType.PC;}
-            Device d=new Device(num(dm,"id",p.nextId++),str(dm,"name"),t,fnum(dm,"x",200),fnum(dm,"y",200));
+        java.util.HashSet<Integer> devIds=new java.util.HashSet<Integer>();
+        java.util.HashSet<String> devNames=new java.util.HashSet<String>();
+        for(Object o:reqList(m,"devices",500)){
+            if(!(o instanceof Map))throw new IllegalArgumentException("项目文件设备条目无效");
+            Map<String,Object> dm=map(o);
+            DevType t;try{t=DevType.valueOf(str(dm,"type"));}
+            catch(Exception e){throw new IllegalArgumentException("项目文件设备类型无效："+str(dm,"type"));}
+            int devId=num(dm,"id",p.nextId);
+            String devName=str(dm,"name").trim();
+            if(devId<=0||!devIds.add(devId))
+                throw new IllegalArgumentException("项目文件设备 id 重复或无效");
+            if(devName.length()==0||!devNames.add(devName.toLowerCase()))
+                throw new IllegalArgumentException("项目文件设备名为空或重复："+devName);
+            Device d=new Device(devId,devName,t,fnum(dm,"x",200),fnum(dm,"y",200));
             d.gateway=str(dm,"gateway");d.dns=str(dm,"dns");d.pcMode=str(dm,"pcMode");if(d.pcMode.length()==0)d.pcMode="static";
             d.httpText=str(dm,"httpText");d.httpOn=bool(dm,"httpOn",true);d.dnsOn=bool(dm,"dnsOn",true);
             d.dhcpServerOn=bool(dm,"dhcpServerOn",false);d.dhcpStart=str(dm,"dhcpStart");d.dhcpEnd=str(dm,"dhcpEnd");
@@ -267,19 +316,45 @@ class Json {
                     f.channelGroup=num(im,"channelGroup",0);f.channelMode=str(im,"channelMode");
                     f.stpPortfast=bool(im,"stpPortfast",false);
                     for(Object v:list(im.get("trunkAllowed")))if(v instanceof Number)f.trunkAllowed.add(((Number)v).intValue());
-                    d.ifaces.add(f);}}
+                    if(f.name.trim().length()==0)
+                        throw new IllegalArgumentException("项目文件接口名为空");
+                    if(f.parent.equalsIgnoreCase(f.name))
+                        throw new IllegalArgumentException("项目文件接口 parent 自环："+f.name);
+                    if(f.ip.length()>0&&!Ip.valid(f.ip))
+                        throw new IllegalArgumentException("项目文件接口 IP 无效："+f.name+" "+f.ip);
+                    if(f.mask.length()>0&&!Ip.validMask(f.mask))
+                        throw new IllegalArgumentException("项目文件接口掩码无效："+f.name+" "+f.mask);
+                    for(Iface ex:d.ifaces)if(ex.name.equalsIgnoreCase(f.name))
+                        throw new IllegalArgumentException("项目文件接口名重复："+d.name+" "+f.name);
+                    d.ifaces.add(f);}
+                // parent must exist and be acyclic
+                for(Iface f:d.ifaces){
+                    java.util.HashSet<String> seen=new java.util.HashSet<String>();
+                    Iface cur=f;
+                    while(cur.parent.length()>0){
+                        if(!seen.add(cur.name.toLowerCase()))
+                            throw new IllegalArgumentException("项目文件接口 parent 成环："+f.name);
+                        Iface par=d.iface(cur.parent);
+                        if(par==null)throw new IllegalArgumentException(
+                            "项目文件接口 parent 不存在："+f.name+" -> "+cur.parent);
+                        cur=par;}}}
             d.vlans.clear();for(Map.Entry<String,Object> e:map(dm.get("vlans")).entrySet()){
                 try{d.vlans.put(Integer.parseInt(e.getKey()),e.getValue().toString());}catch(Exception ex){}}
             for(Object ro:list(dm.get("staticRoutes"))){List<Object> r=list(ro);if(r.size()>=4)
                 d.staticRoutes.add(new RouteCfg(r.get(0).toString(),r.get(1).toString(),r.get(2).toString(),r.get(3).toString()));}
             for(Object s:list(dm.get("ripNets")))d.ripNets.add(s.toString());
-            for(Object oo:list(dm.get("ospfNets"))){List<Object> r=list(oo);if(r.size()>=3)
+            for(Object oo:list(dm.get("ospfNets"))){List<Object> r=list(oo);
+                if(r.size()>=3&&r.get(0)!=null&&r.get(1)!=null&&r.get(2) instanceof Number)
                 d.ospfNets.add(new OspfNet(r.get(0).toString(),r.get(1).toString(),((Number)r.get(2)).intValue()));}
             d.acls.clear();for(Map.Entry<String,Object> e:map(dm.get("acls")).entrySet()){
                 ArrayList<AclRule> rules=new ArrayList<AclRule>();
                 for(Object ro:list(e.getValue())){Map<String,Object> rm=map(ro);AclRule r=new AclRule(num(rm,"seq",10),bool(rm,"permit",true));
                     r.srcNet=str(rm,"srcNet");r.srcWild=str(rm,"srcWild");r.dstNet=str(rm,"dstNet");r.dstWild=str(rm,"dstWild");
-                    r.anySrc=bool(rm,"anySrc",false);r.anyDst=bool(rm,"anyDst",false);rules.add(r);}
+                    r.anySrc=bool(rm,"anySrc",false);r.anyDst=bool(rm,"anyDst",false);
+                    r.proto=str(rm,"proto");if(r.proto.length()==0)r.proto="ip";
+                    r.portOp=str(rm,"portOp");r.port=num(rm,"port",-1);
+                    r.established=bool(rm,"established",false);r.log=bool(rm,"log",false);
+                    rules.add(r);}
                 d.acls.put(e.getKey(),rules);}
             d.dhcpPools.clear();for(Map.Entry<String,Object> e:map(dm.get("dhcpPools")).entrySet()){
                 Map<String,Object> pm=map(e.getValue());DhcpPool pp=new DhcpPool(e.getKey());
@@ -318,21 +393,31 @@ class Json {
                     d.ifaces.add(new Iface("GigabitEthernet0/"+i));}
             p.devices.add(d);if(d.id>=p.nextId)p.nextId=d.id+1;
         }
-        for(Object o:list(m.get("links"))){Map<String,Object> lm=map(o);
-            Link l=new Link(num(lm,"id",p.nextId++),num(lm,"aDev",0),str(lm,"aIf"),num(lm,"bDev",0),str(lm,"bIf"),str(lm,"cable"));
-            if(l.cable.length()==0)l.cable="straight";p.links.add(l);if(l.id>=p.nextId)p.nextId=l.id+1;}
-        for(Object o:list(m.get("notes"))){Map<String,Object> nm=map(o);
+        for(Object o:reqList(m,"links",2000)){
+            if(!(o instanceof Map))throw new IllegalArgumentException("项目文件连线条目无效");
+            Map<String,Object> lm=map(o);
+            Link l=new Link(num(lm,"id",p.nextId),num(lm,"aDev",0),str(lm,"aIf"),num(lm,"bDev",0),str(lm,"bIf"),str(lm,"cable"));
+            if(l.cable.length()==0)l.cable="straight";
+            Device la=p.dev(l.aDev),lb=p.dev(l.bDev);
+            if(la==null||lb==null||la==lb)
+                throw new IllegalArgumentException("项目文件连线端点设备无效");
+            if(la.iface(l.aIf)==null||lb.iface(l.bIf)==null)
+                throw new IllegalArgumentException("项目文件连线端点接口不存在");
+            if(p.linkOf(l.aDev,l.aIf)!=null||p.linkOf(l.bDev,l.bIf)!=null)
+                throw new IllegalArgumentException("项目文件连线端口重复占用");
+            p.links.add(l);if(l.id>=p.nextId)p.nextId=l.id+1;}
+        for(Object o:reqList(m,"notes",500)){Map<String,Object> nm=map(o);
             Note n=new Note(num(nm,"id",p.nextId++),str(nm,"text"),fnum(nm,"x",200),fnum(nm,"y",200));
             n.w=Math.max(84,Math.min(280,fnum(nm,"w",112)));
             n.scaleF=Math.max(0.75f,Math.min(1.8f,fnum(nm,"scaleF",1)));
             p.notes.add(n);if(n.id>=p.nextId)p.nextId=n.id+1;}
         // v1.3 fields; absent in old saves -> defaults keep old projects opening
-        for(Object o:list(m.get("shapes"))){Map<String,Object> sm=map(o);
+        for(Object o:reqList(m,"shapes",1000)){Map<String,Object> sm=map(o);
             Shape sh=new Shape(num(sm,"id",p.nextId++),str(sm,"kind"),
                 fnum(sm,"x",0),fnum(sm,"y",0),fnum(sm,"x2",0),fnum(sm,"y2",0));
             if(sh.kind.length()==0)sh.kind="rect";
             p.shapes.add(sh);if(sh.id>=p.nextId)p.nextId=sh.id+1;}
-        for(Object o:list(m.get("pdus"))){Map<String,Object> pm=map(o);
+        for(Object o:reqList(m,"pdus",200)){Map<String,Object> pm=map(o);
             PduRecord r=new PduRecord(num(pm,"id",p.nextId++));
             r.scenario=num(pm,"scenario",0);r.src=str(pm,"src");r.dst=str(pm,"dst");
             r.proto=str(pm,"proto");if(r.proto.length()==0)r.proto="ICMP";

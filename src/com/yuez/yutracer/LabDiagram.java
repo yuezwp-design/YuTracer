@@ -86,8 +86,14 @@ class LabDiagram extends View {
         for(ArrayList<Device> layer:layers){
             float spacing=layer.size()<=1?0
                 :Math.min(dp(150),(W-dp(76))/Math.max(1,layer.size()-1));
+            boolean lastBot=row==layers.size()-1&&layers.size()>=3
+                &&layer.size()>1;
+            // last terminal row: narrower + staggered so its links
+            // pass between the row above AND stay inside the figure
+            if(lastBot)spacing*=0.80f;
             if(layer.size()>1)minSpacing=Math.min(minSpacing,spacing);
-            float x0=cx-spacing*(layer.size()-1)/2;
+            float stagger=lastBot?spacing*0.24f:0;
+            float x0=cx-spacing*(layer.size()-1)/2+stagger;
             for(int i=0;i<layer.size();i++)
                 pos.put(layer.get(i).id,new float[]{x0+i*spacing,y0+row*rowGap});
             row++;}
@@ -105,6 +111,8 @@ class LabDiagram extends View {
         tp.setTextAlign(Paint.Align.CENTER);
         // links + port labels + segment labels
         HashSet<String> segs=new HashSet<String>();
+        ArrayList<float[]> segsXY=new ArrayList<float[]>();
+        ArrayList<Boolean> segsDash=new ArrayList<Boolean>();
         ArrayList<Object[]> portLabels=new ArrayList<Object[]>();
         for(Link l:p.links){
             Device a=p.dev(l.aDev),b=p.dev(l.bDev);
@@ -113,9 +121,11 @@ class LabDiagram extends View {
             if(pa==null||pb==null)continue;
             float ax=pa[0],ay=pa[1],bx=pb[0],by=pb[1];
             cv.drawLine(ax,ay,bx,by,l.cable.equals("cross")?dash:line);
+            segsXY.add(new float[]{ax,ay,bx,by});
+            segsDash.add(l.cable.equals("cross"));
             boolean up=eng.linkUp(l);
             Paint dot=new Paint(Paint.ANTI_ALIAS_FLAG);
-            dot.setColor(up?0xFF2FA84F:0xFF9AA7B6);
+            dot.setColor(up?0xFF1E7A46:0xFF64748C);
             for(float[] pt:new float[][]{
                     {ax+(bx-ax)*0.16f,ay+(by-ay)*0.16f},
                     {ax+(bx-ax)*0.84f,ay+(by-ay)*0.84f}}){
@@ -164,26 +174,49 @@ class LabDiagram extends View {
                 cv.drawText(seg,mx,my-dp(5),tp);
             }
         }
-        // devices
+        // devices: icons + text-sized halos first
         float icon=iconSize;
+        ArrayList<Object[]> devLabels=new ArrayList<Object[]>();
         for(Device d:p.devices){
             float[] pp=pos.get(d.id);if(pp==null)continue;
             float x=pp[0],y=pp[1];
             Icons.draw(cv,d.type,x,y,icon,dark);
-            Paint halo=new Paint(Paint.ANTI_ALIAS_FLAG);halo.setColor(bgColor);
-            cv.drawRoundRect(new RectF(x-dp(34),y+icon/2+dp(2),
-                x+dp(34),y+icon/2+dp(27)),dp(4),dp(4),halo);
-            tp.setColor(textColor);tp.setTextSize(dp(minSpacing<dp(84)?10f:10.5f));
-            tp.setTypeface(Typeface.DEFAULT_BOLD);
-            cv.drawText(d.name,x,y+icon/2+dp(13),tp);
             Iface f=d.isEnd()?d.firstIpIface():null;
             String ip=f!=null?f.ip:(d.isEnd()&&d.pcMode.equals("dhcp")?"DHCP":"");
+            tp.setTextSize(dp(minSpacing<dp(84)?10f:10.5f));
+            tp.setTypeface(Typeface.DEFAULT_BOLD);
+            float halfW=tp.measureText(d.name)/2+dp(4);
             if(ip.length()>0){
-                tp.setColor(mutedColor);tp.setTextSize(dp(minSpacing<dp(84)?8f:8.5f));
+                tp.setTextSize(dp(minSpacing<dp(84)?8f:8.5f));
                 tp.setTypeface(Typeface.DEFAULT);
-                cv.drawText(ip,x,y+icon/2+dp(24),tp);
-            }
+                halfW=Math.max(halfW,tp.measureText(ip)/2+dp(4));}
+            halfW=Math.min(halfW,dp(42));
+            Paint halo=new Paint(Paint.ANTI_ALIAS_FLAG);halo.setColor(bgColor);
+            cv.drawRoundRect(new RectF(x-halfW,y+icon/2+dp(2),
+                x+halfW,y+icon/2+dp(27)),dp(4),dp(4),halo);
+            devLabels.add(new Object[]{d.name,ip,x,y});
         }
+        // redraw links (trimmed to icon edges) over the halos so a
+        // bottom-row link stays visibly continuous to its switch
+        for(int i=0;i<segsXY.size();i++){
+            float[] sg=segsXY.get(i);
+            float dx=sg[2]-sg[0],dy=sg[3]-sg[1];
+            float len=Math.max(1,(float)Math.hypot(dx,dy));
+            float trim=Math.min(icon/2+dp(2),len*0.4f);
+            float ux=dx/len,uy=dy/len;
+            cv.drawLine(sg[0]+ux*trim,sg[1]+uy*trim,
+                sg[2]-ux*trim,sg[3]-uy*trim,segsDash.get(i)?dash:line);}
+        for(Object[] dl:devLabels){
+            float x=(Float)dl[2],y=(Float)dl[3];
+            tp.setColor(textColor);tp.setTextSize(dp(minSpacing<dp(84)?10f:10.5f));
+            tp.setTypeface(Typeface.DEFAULT_BOLD);
+            cv.drawText((String)dl[0],x,y+icon/2+dp(13),tp);
+            String ip=(String)dl[1];
+            if(ip.length()>0){
+                tp.setColor(mutedColor);
+                tp.setTextSize(dp(minSpacing<dp(84)?8f:8.5f));
+                tp.setTypeface(Typeface.DEFAULT);
+                cv.drawText(ip,x,y+icon/2+dp(24),tp);}}
         // port labels last, above device name halos, with own halo
         tp.setColor(mutedColor);tp.setTextSize(dp(8.5f));
         tp.setTypeface(Typeface.DEFAULT);

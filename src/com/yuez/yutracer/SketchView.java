@@ -7,6 +7,10 @@ class SketchView extends View {
     final java.util.ArrayList<Path> paths=new java.util.ArrayList<Path>();
     Path cur=null;
     final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+    boolean dark=false;
+    void setDark(boolean d){dark=d;
+        paint.setColor(d?0xFFF2F5FA:0xFF1B2430);
+        setBackgroundColor(d?0xFF171E29:0xFFFFFFFF);invalidate();}
     SketchView(Context c){super(c);
         paint.setColor(0xFF1B2430);paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(5f);paint.setStrokeCap(Paint.Cap.ROUND);

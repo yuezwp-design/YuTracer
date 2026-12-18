@@ -54,6 +54,14 @@ class CanvasView extends View {
     ScaleGestureDetector scaler;
     float lastX,lastY,downX,downY; Device dragDev=null; Note dragNote=null; Note resizeNote=null; boolean moved=false, scaling=false;
     long lastTapTime=0; int lastTapDev=-1,lastTapNote=-1; long downTime=0; boolean longFired=false;
+    final Runnable longPressRun=new Runnable(){public void run(){
+        if(moved||scaling||longFired||placing||linkMode)return;
+        Device ld=hitDevice(downX,downY);
+        if(ld!=null){longFired=true;selDev=ld.id;selLink=-1;selNote=-1;selShape=-1;
+            invalidate();if(listener!=null)listener.onLongPress(ld);return;}
+        Note ln=hitNote(downX,downY);
+        if(ln!=null){longFired=true;selNote=ln.id;selDev=-1;selLink=-1;selShape=-1;
+            invalidate();if(listener!=null)listener.onLongPressNote(ln);}}};
 
     final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
     final Paint gridPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -172,7 +180,7 @@ class CanvasView extends View {
         p.setColor(0xFFFFFFFF);
         cv.drawRoundRect(new RectF(x-w/2,y-h/2,x+w/2,y+h/2),4*density,4*density,p);
         p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.8f*density);
-        p.setColor(envOk?0xFF2FA84F:0xFFE5484D);
+        p.setColor(envOk?0xFF1E7A46:0xFFB42318);
         cv.drawRoundRect(new RectF(x-w/2,y-h/2,x+w/2,y+h/2),4*density,4*density,p);
         cv.drawLine(x-w/2,y-h/2,x,y+h*0.18f,p);
         cv.drawLine(x+w/2,y-h/2,x,y+h*0.18f,p);
@@ -229,7 +237,7 @@ class CanvasView extends View {
             for(int k=0;k<8;k++){lx2=bx-ux*along2+uy*perp;ly2=by-uy*along2-ux*perp;
                 if(!inLabelBox(lx2,ly2,bx,by)||along2>len*0.46f)break;
                 along2+=20*scale;}
-            if(showPortLabels&&scale>=0.42f){
+            if(showPortLabels&&(l.id==selLink||scale>=(project!=null&&project.devices.size()>=8?1.25f:0.42f))){
                 p.setShadowLayer(3*scale,0,0,dark?0xFF161C22:0xFFFFFFFF);
                 cv.drawText(Cli.shortIf(l.aIf),lx1,ly1,p);
                 if(len>200*scale&&Math.hypot(lx2-lx1,ly2-ly1)>58*scale)
@@ -253,9 +261,9 @@ class CanvasView extends View {
         Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setStyle(Paint.Style.FILL);
         p.setColor(dark?0xFF151D26:0xFFFFFFFF);
-        cv.drawCircle(x,y,5f*density,p);
-        p.setColor(up?0xFF2FA84F:0xFF9AA7B6);
-        cv.drawCircle(x,y,3.5f*density,p);
+        cv.drawCircle(x,y,4.2f*density,p);
+        p.setColor(up?0xFF1E7A46:0xFF64748C);
+        cv.drawCircle(x,y,3f*density,p);
     }
     boolean inLabelBox(float x,float y,float cx,float cy){
         float half=iconSize()/2*scale;
@@ -293,11 +301,11 @@ class CanvasView extends View {
         p.setShadowLayer(2.5f*scale,0,0,dark?0xFF161C22:0xFFF2F4F7);
         // label避让: model/name/IP stacked with real gaps; at small
         // zoom hide secondary model/IP, keep the name only.
-        boolean secondary=scale>=0.55f||sel;
-        float ly=cy+half+(compact?19:22)*scale;
+        boolean secondary=scale>=(project!=null&&project.devices.size()>=8?1.18f:0.55f)||sel;
+        float ly=cy+half+(compact?30:33)*scale;
         if(showModelLabels&&secondary){p.setColor(muted);p.setTextSize((compact?12:14)*scale);
             cv.drawText(d.model(),cx,ly,p);ly+=(compact?20:23)*scale;}
-        if(showNameLabels){p.setColor(text);p.setTextSize((compact?15:17)*scale);p.setFakeBoldText(true);
+        if(showNameLabels&&(scale>=0.38f||sel)){p.setColor(text);p.setTextSize((compact?15:17)*scale);p.setFakeBoldText(true);
             cv.drawText(d.name,cx,ly,p);p.setFakeBoldText(false);ly+=(compact?19:22)*scale;}
         Iface f=d.firstIpIface();
         if(f!=null&&d.isEnd()&&secondary){p.setColor(muted);p.setTextSize((compact?11:13)*scale);
@@ -379,6 +387,8 @@ class CanvasView extends View {
                     if(sn!=null&&Math.hypot(e.getX()-sx(sn.x+sn.w),
                             e.getY()-sy(sn.y+sn.height()))<22*density)
                         resizeNote=sn;}
+                removeCallbacks(longPressRun);
+                if(selecting)postDelayed(longPressRun,500);
                 dragDev=(selecting&&resizeNote==null)?hitDevice(e.getX(),e.getY()):null;
                 dragNote=(selecting&&dragDev==null&&resizeNote==null)
                     ?hitNote(e.getX(),e.getY()):null;
@@ -388,7 +398,8 @@ class CanvasView extends View {
                 if(e.getPointerCount()>1){scaling=true;return true;}
                 float dx=e.getX()-lastX,dy=e.getY()-lastY;lastX=e.getX();lastY=e.getY();
                 if(placing){ghostX=e.getX();ghostY=e.getY();invalidate();return true;}
-                if(Math.hypot(e.getX()-downX,e.getY()-downY)>14)moved=true;
+                if(Math.hypot(e.getX()-downX,e.getY()-downY)>14){moved=true;
+                    removeCallbacks(longPressRun);}
                 if(!moved&&!longFired&&!placing&&!linkMode
                     &&System.currentTimeMillis()-downTime>550){
                     Device ld=hitDevice(downX,downY);
@@ -410,7 +421,11 @@ class CanvasView extends View {
                     else{offX+=dx;offY+=dy;}
                     invalidate();}
                 return true;
+            case MotionEvent.ACTION_CANCEL:
+                removeCallbacks(longPressRun);
+                dragDev=null;dragNote=null;resizeNote=null;shaping=false;return true;
             case MotionEvent.ACTION_UP:
+                removeCallbacks(longPressRun);
                 if(placing){ghostX=-1;ghostY=-1;invalidate();
                     if(!scaling&&listener!=null)listener.onPlaceTap(wx(e.getX()),wy(e.getY()));
                     dragDev=null;dragNote=null;resizeNote=null;return true;}

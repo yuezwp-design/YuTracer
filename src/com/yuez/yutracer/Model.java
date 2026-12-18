@@ -30,6 +30,7 @@ class Iface {
 class RouteCfg { String net,mask,nextHop,iface; RouteCfg(String a,String b,String c,String d){net=a;mask=b;nextHop=c;iface=d;} }
 class OspfNet { String net,wild; int area; OspfNet(String a,String b,int c){net=a;wild=b;area=c;} }
 class AclRule { int seq; boolean permit; String srcNet,srcWild,dstNet,dstWild; boolean anySrc,anyDst;
+    String proto="ip",portOp=""; int port=-1; boolean established=false,log=false;
     AclRule(int s,boolean p){seq=s;permit=p;srcNet="0.0.0.0";srcWild="255.255.255.255";dstNet="0.0.0.0";dstWild="255.255.255.255";} }
 class DhcpPool { String name,net,mask,gateway,dns; boolean enabled=true;
     DhcpPool(String n){name=n;net="";mask="";gateway="";dns="";} }
@@ -254,8 +255,12 @@ class Project {
 }
 
 class Ip {
-    static long parse(String s){if(s==null)return -1;String[] p=s.trim().split("\\.");if(p.length!=4)return -1;
-        long v=0;for(String x:p){try{int n=Integer.parseInt(x);if(n<0||n>255)return -1;v=(v<<8)|n;}catch(Exception e){return -1;}}return v;}
+    static long parse(String s){if(s==null)return -1;String[] p=s.trim().split("\\.",-1);if(p.length!=4)return -1;
+        long v=0;for(String x:p){
+            if(x.length()==0||x.length()>3)return -1;
+            if(x.length()>1&&x.charAt(0)=='0')return -1; // no leading zeros
+            for(int i=0;i<x.length();i++)if(x.charAt(i)<'0'||x.charAt(i)>'9')return -1;
+            int n=Integer.parseInt(x);if(n>255)return -1;v=(v<<8)|n;}return v;}
     static boolean valid(String s){return parse(s)>=0;}
     // contiguous mask only: ones then zeros (255.0.255.0 is illegal)
     static boolean validMask(String s){long m=parse(s);if(m<0)return false;

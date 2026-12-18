@@ -9,6 +9,7 @@ class Cli {
     boolean errGuard=false; String errGuardMsg="";
     boolean exited=false; // exit at user EXEC: UI closes terminal, no marker text
     ArrayList<String> history=new ArrayList<String>();
+    String awaiting=""; // "" | enable | line (password prompt)
     Cli(Project p,Device d){this.p=p;this.d=d;eng=new Engine(p);}
     // D1: session state survives across run_cli calls (mode/interface)
     static class Session{String mode="user",curIf="",curPool="",curAcl="";
@@ -110,6 +111,16 @@ class Cli {
     }
     String execInner(String raw){
         String line=raw.trim();
+        if(awaiting.length()>0){
+            String want=awaiting.equals("enable")
+                ?(d.enableSecret.length()>0?d.enableSecret:d.enablePassword)
+                :d.linePassword;
+            String kind=awaiting;awaiting="";
+            if(want.length()>0&&line.equals(want)){
+                if(kind.equals("enable"))mode="priv";
+                return "";}
+            return kind.equals("enable")?"% Bad secrets"
+                :"\n% Login invalid\n\nUser Access Verification";}
         if(line.length()==0)return "";
         history.add(line);
         if(line.equals("?")||line.endsWith(" ?"))return helpFor(line);
@@ -122,7 +133,11 @@ class Cli {
             if(c0.equals("end")||(c0.length()>=2&&abbr(c0,"end")
                     &&!mode.equals("user")&&!mode.equals("priv"))){
                 if(!mode.equals("user")&&!mode.equals("priv")){mode="priv";curIf=null;curIfs.clear();}return "";}
-            if(abbr(c0,"enable")&&mode.equals("user")){if(toks.length>1)return "% Invalid input detected at '^' marker.";mode="priv";return "";}
+            if(abbr(c0,"enable")&&mode.equals("user")){
+                if(toks.length>1)return "% Invalid input detected at '^' marker.";
+                if(d.enableSecret.length()>0||d.enablePassword.length()>0){
+                    awaiting="enable";return "Password:";}
+                mode="priv";return "";}
             if(abbr(c0,"disable")&&mode.equals("priv")){if(toks.length>1)return "% Invalid input detected at '^' marker.";mode="user";return "";}
             if(abbr(c0,"configure")&&mode.equals("config"))return "";
             if(abbr(c0,"configure")&&(mode.equals("priv"))){
@@ -133,6 +148,8 @@ class Cli {
                 return doShow(st);}
             if(abbr(c0,"ping")){if(toks.length!=2)return "% Invalid input detected at '^' marker.（ping <目标>）";return doPing(toks[1],false);}
             if(abbr(c0,"traceroute")){if(toks.length!=2)return "% Invalid input detected at '^' marker.（traceroute <目标>）";return doPing(toks[1],true);}
+            if((abbr(c0,"copy")||abbr(c0,"write"))&&!mode.equals("priv"))
+                return "% Invalid input detected at '^' marker.（需特权模式）";
             if(abbr(c0,"copy")||abbr(c0,"write")){
                 String low=line.toLowerCase();
                 boolean toStartup=abbr(c0,"write")||low.contains("startup")
@@ -143,6 +160,8 @@ class Cli {
                     d.logLines.add("%SYS-5-CONFIG_I: Configured from console by console");
                     return "Building configuration...\n[OK]";}
                 return "% 用法: copy running-config startup-config / write memory";}
+            if(abbr(c0,"erase")&&!mode.equals("priv"))
+                return "% Invalid input detected at '^' marker.（需特权模式）";
             if(abbr(c0,"erase")&&(line.toLowerCase().contains("startup")
                 ||(toks.length>=2&&abbr(toks[1].toLowerCase(),"startup-config")))){
                 d.startupConfig="";return "Erasing the nvram filesystem will remove all files! [OK]";}
@@ -214,7 +233,11 @@ class Cli {
         String k=t[0].toLowerCase();
         if(abbr(k,"hostname")){
             if(no){d.name=d.defaultName.length()>0?d.defaultName:d.name;return "";}
-            if(t.length==2){d.name=t[1];return "";} if(t.length>2)return "% Invalid input detected at '^' marker.";
+            if(t.length==2){
+                for(Device o:p.devices)
+                    if(o!=d&&o.name.equalsIgnoreCase(t[1]))
+                        return "% 设备名「"+t[1]+"」已被占用，hostname 不能与其它设备重名";
+                d.name=t[1];return "";} if(t.length>2)return "% Invalid input detected at '^' marker.";
             return "% Incomplete command.";}
         if(abbr(k,"default")&&t.length>=3&&abbr(t[1].toLowerCase(),"interface")){
             Iface f=d.iface(normIface(joinRest(t,2)));
@@ -294,6 +317,8 @@ class Cli {
                     curPool=t[3];mode="dhcp";return "";}
                 if(t.length>=4&&abbr(t[2].toLowerCase(),"excluded-address")){
                     String a=t[3],b=t.length>=5?t[4]:t[3];
+                    if(!Ip.valid(a)||!Ip.valid(b))
+                        return "% ip dhcp excluded-address 需要合法 IP，例: ip dhcp excluded-address 192.168.1.1 192.168.1.10";
                     if(no)d.dhcpExcluded.removeIf(e->e[0].equals(a));else d.dhcpExcluded.add(new String[]{a,b});
                     return "";}}
             if(abbr(k2,"nat")&&t.length>=5&&abbr(t[2].toLowerCase(),"inside")
@@ -302,6 +327,8 @@ class Cli {
                 // ip nat inside source static 192.168.1.10 200.0.0.10
                 if(t.length>=7&&abbr(t[4].toLowerCase(),"static")){
                     if(no){d.natCfgs.removeIf(n->n.insideLocal.equals(t[5]));return "";}
+                    if(!Ip.valid(t[5])||!Ip.valid(t[6]))
+                        return "% ip nat inside source static 需要两个合法 IP（内部本地 内部全局）";
                     NatCfg n=new NatCfg();n.insideLocal=t[5];n.insideGlobal=t[6];d.natCfgs.add(n);return "";}
                 if(t.length>=6&&abbr(t[4].toLowerCase(),"list")){
                     if(no){d.natCfgs.removeIf(n->n.acl.equals(t[5]));return "";}
@@ -332,7 +359,8 @@ class Cli {
                 d.ipRouting=!no;return "";}}
         if(abbr(k,"router")&&t.length>=2){
             if(abbr(t[1].toLowerCase(),"rip")){if(t.length!=2)return "% Invalid input detected at '^' marker.";if(t.length!=2)return "% Invalid input detected at '^' marker.";if(no){d.ripOn=false;d.ripNets.clear();return "";}d.ripOn=true;mode="router-rip";return "";}
-            if(abbr(t[1].toLowerCase(),"ospf")){if(t.length>3)return "% Invalid input detected at '^' marker.";int pid=t.length>=3?parseInt(t[2],1):1;
+            if(abbr(t[1].toLowerCase(),"ospf")){if(t.length>3)return "% Invalid input detected at '^' marker.";int pid=t.length>=3?parseInt(t[2],-1):1;
+                if(pid<1||pid>65535)return "% OSPF 进程号必须是 1-65535 的整数，例: router ospf 1";
                 if(no){d.ospfOn=false;d.ospfNets.clear();return "";}d.ospfOn=true;d.ospfPid=pid;mode="router-ospf";return "";}
             if(abbr(t[1].toLowerCase(),"eigrp")){
                 if(t.length!=3)return "% Incomplete command.（router eigrp <AS号>）";
@@ -361,11 +389,13 @@ class Cli {
         if(abbr(k,"enable")&&t.length>=2){
             if(abbr(t[1].toLowerCase(),"secret")){
                 if(no){d.enableSecret="";return "";}
-                if(t.length>=3)d.enableSecret=t[t.length-1];
+                if(t.length<3)return "% Incomplete command.（enable secret <密码>）";
+                d.enableSecret=t[t.length-1];
                 return "";}
             if(abbr(t[1].toLowerCase(),"password")){
                 if(no){d.enablePassword="";return "";}
-                if(t.length>=3)d.enablePassword=t[t.length-1];
+                if(t.length<3)return "% Incomplete command.（enable password <密码>）";
+                d.enablePassword=t[t.length-1];
                 return "";}
             return "% Invalid input detected at '^' marker.";}
         if(abbr(k,"line")){
@@ -514,8 +544,9 @@ class Cli {
         if(i<t.length&&t[i].matches("\\d+")&&(i+1<t.length&&(t[i+1].equalsIgnoreCase("permit")||t[i+1].equalsIgnoreCase("deny")))){sq=Integer.parseInt(t[i]);i++;}
         if(i>=t.length)return null;
         boolean permit;if(t[i].equalsIgnoreCase("permit"))permit=true;else if(t[i].equalsIgnoreCase("deny"))permit=false;else return null;i++;
-        if(i<t.length&&(t[i].equalsIgnoreCase("ip")||t[i].equalsIgnoreCase("tcp")||t[i].equalsIgnoreCase("udp")||t[i].equalsIgnoreCase("icmp")))i++;
-        AclRule r=new AclRule(sq,permit);
+        String proto="ip";
+        if(i<t.length&&(t[i].equalsIgnoreCase("ip")||t[i].equalsIgnoreCase("tcp")||t[i].equalsIgnoreCase("udp")||t[i].equalsIgnoreCase("icmp"))){proto=t[i].toLowerCase();i++;}
+        AclRule r=new AclRule(sq,permit);r.proto=proto;
         if(i<t.length&&t[i].equalsIgnoreCase("any")){r.anySrc=true;i++;}
         else if(i<t.length&&t[i].equalsIgnoreCase("host")&&i+1<t.length){r.srcNet=t[i+1];r.srcWild="0.0.0.0";i+=2;}
         else if(i+1<t.length&&Ip.valid(t[i])){r.srcNet=t[i];r.srcWild=t[i+1];i+=2;}
@@ -527,8 +558,15 @@ class Cli {
         else {r.anyDst=true;}
         // trailing port/established etc allowed only as known keywords
         while(i<t.length){String x=t[i].toLowerCase();
-            if(x.equals("eq")||x.equals("gt")||x.equals("lt")||x.equals("neq")){i+=2;continue;}
-            if(x.equals("established")||x.equals("log")){i++;continue;}
+            if(x.equals("eq")||x.equals("gt")||x.equals("lt")||x.equals("neq")){
+                if(!(proto.equals("tcp")||proto.equals("udp")))return null;
+                if(i+1>=t.length)return null;
+                int pv=parseInt(t[i+1],-1);
+                if(pv<0||pv>65535)return null;
+                r.portOp=x;r.port=pv;i+=2;continue;}
+            if(x.equals("established")){if(!proto.equals("tcp"))return null;
+                r.established=true;i++;continue;}
+            if(x.equals("log")){r.log=true;i++;continue;}
             return null;}
         return r;
     }
@@ -928,12 +966,12 @@ class Cli {
             if(abbr(b,"protocols"))return showProtocols();}
         if(abbr(a,"access-lists")||abbr(a,"access-list"))return showAcls();
         if(abbr(a,"version"))return "YuTracer IOS 模拟（教学版）\n设备 "+d.name
-            +"（"+d.model()+"），运行 YuTracer v3.0.3 模拟引擎\n"
+            +"（"+d.model()+"），运行 YuTracer v3.0.5 模拟引擎\n"
             +"Configuration register is 0x2102";
         if(abbr(a,"history")){StringBuilder b=new StringBuilder();for(String h:history)b.append(h).append("\n");return b.toString().trim();}
         if(abbr(a,"users"))return "    Line       User       Host(s)              Idle       Location\n*  0 con 0                 idle                 00:00:00";
         if(abbr(a,"flash")||a.startsWith("flash:"))return "Directory of flash:/\n\n"
-            +"    2  -rwx     307871  YuTracer-v3.0.3.bin\n"
+            +"    2  -rwx     307871  YuTracer-v3.0.5.bin\n"
             +"64016384 bytes total (63700000 bytes free)";
         return "% Invalid input detected at '^' marker.\n"
             +"支持: running-config [interface X] / startup-config / ip route [前缀] / vlan brief / "
@@ -1301,9 +1339,11 @@ class Cli {
         for(Map.Entry<String,ArrayList<AclRule>> e:d.acls.entrySet()){
             boolean ext=aclIsExtended(e.getKey());
             for(AclRule r:e.getValue())b.append("access-list ").append(e.getKey()).append(" ")
-                .append(r.permit?"permit ":"deny ").append(ext?"ip ":"")
+                .append(r.permit?"permit ":"deny ").append(ext?r.proto+" ":"")
                 .append(r.anySrc?"any":(r.srcWild.equals("0.0.0.0")?"host "+r.srcNet:r.srcNet+" "+r.srcWild))
                 .append(ext?(r.anyDst?" any":(r.dstWild.equals("0.0.0.0")?" host "+r.dstNet:" "+r.dstNet+" "+r.dstWild)):"")
+                .append(r.port>=0?" "+r.portOp+" "+r.port:"")
+                .append(r.established?" established":"").append(r.log?" log":"")
                 .append("\n");}
         for(String[] e:d.dhcpExcluded)b.append("ip dhcp excluded-address ").append(e[0]).append(" ").append(e[1]).append("\n");
         for(DhcpPool pool:d.dhcpPools.values()){b.append("ip dhcp pool ").append(pool.name).append("\n");
@@ -1493,9 +1533,11 @@ class Cli {
                 public int compare(AclRule x,AclRule y){return x.seq-y.seq;}});
             for(AclRule r:sorted){
                 b.append("    ").append(r.seq).append(" ").append(r.permit?"permit ":"deny ");
-                if(ext)b.append("ip ")
+                if(ext)b.append(r.proto).append(" ")
                     .append(r.anySrc?"any":(r.srcWild.equals("0.0.0.0")?"host "+r.srcNet:r.srcNet+" "+r.srcWild))
-                    .append(r.anyDst?" any":(r.dstWild.equals("0.0.0.0")?" host "+r.dstNet:" "+r.dstNet+" "+r.dstWild));
+                    .append(r.anyDst?" any":(r.dstWild.equals("0.0.0.0")?" host "+r.dstNet:" "+r.dstNet+" "+r.dstWild))
+                    .append(r.port>=0?" "+r.portOp+" "+r.port:"")
+                    .append(r.established?" established":"");
                 else b.append(r.anySrc?"any":(r.srcWild.equals("0.0.0.0")?r.srcNet
                     :r.srcNet+", wildcard bits "+r.srcWild));
                 b.append("\n");}}

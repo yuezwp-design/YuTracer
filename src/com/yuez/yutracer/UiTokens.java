@@ -22,7 +22,7 @@ class UiTokens {
     static final int ROW2_DP = 54;       // two-line row cap
     static final int BUTTON_DP = 40;
     static final int INPUT_DP = 40;
-    static final int SEG_DP = 34;        // tabs / segmented
+    static final int SEG_DP = 40;        // tabs / segmented (touch floor)
     static final int SWITCH_ROW_DP = 46;
     static final int SHEET_PAD_DP = 14;
     static final float AI_BODY_SP = 14.5f;
@@ -31,14 +31,17 @@ class UiTokens {
     static final int THINK_ROW_DP = 32;
     // One type scale: legacy oversize requests collapse onto it.
     static float fontFor(float sp) {
-        if (sp >= 18f) return 16f;
-        if (sp >= 17f) return 16f;
-        if (sp >= 15f) return 14f;
+        // monotonic: hierarchy never inverts (H4 < H3 < H2 < title)
+        if (sp >= 16f) return 16f;
         return Math.max(MIN_SP, sp);
     }
     static final float MIN_SP = 11f;     // type floor
     static final float ICON_GLYPH_DP = 20f;  // optical glyph box
     static final float ICON_STROKE_DP = 1.6f; // one stroke weight
+    // v3.0.5: expand/enter chevrons are small thin glyphs matched to
+    // 11.5-14sp row text, never the full 20dp icon box (Yue真机截图).
+    static final int CHEVRON_DP = 16;
+    static final float CHEVRON_STROKE_DP = 1.3f;
     static final int ICON_TOUCH_DP = 40;
     static final int PAGE_PAD_DP = 16;
     static final int CONTEXT_DEFAULT = 1000000; // 1M

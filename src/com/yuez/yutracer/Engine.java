@@ -387,10 +387,22 @@ class Engine {
     boolean ifacePhysUp(Device d,Iface f){return ifaceUpEff(d,f);}
     Iface connectedIfaceFor(Device d,String ip){
         for(Iface f:d.ifaces)if(f.hasIp()&&ifacePhysUp(d,f)&&Ip.inSubnet(ip,f.ip,f.mask))return f;return null;}
+    static int adminDistance(String code){
+        if(code.equals("C"))return 0;
+        if(code.equals("S"))return 1;
+        if(code.equals("D"))return 90;   // EIGRP
+        if(code.equals("O"))return 110;  // OSPF
+        if(code.equals("R"))return 120;  // RIP
+        return 200;}
     RouteEntry lookup(Device d,String dstIp){
         RouteEntry best=null;int bestLen=-1;
-        for(RouteEntry r:routes(d)){if(Ip.inSubnet(dstIp,r.net,r.mask)){int len=Ip.prefixLen(r.mask);
-            if(len>bestLen||(len==bestLen&&best!=null&&r.metric<best.metric)){best=r;bestLen=len;}}}
+        for(RouteEntry r:routes(d)){if(Ip.inSubnet(dstIp,r.net,r.mask)){
+            int len=Ip.prefixLen(r.mask);
+            boolean better=len>bestLen||(len==bestLen&&best!=null
+                &&(adminDistance(r.code)<adminDistance(best.code)
+                ||(adminDistance(r.code)==adminDistance(best.code)
+                    &&r.metric<best.metric)));
+            if(better){best=r;bestLen=len;}}}
         return best;
     }
 
@@ -399,7 +411,7 @@ class Engine {
     ArrayList<Adj> routerAdjacency(){
         ArrayList<Adj> out=new ArrayList<Adj>();
         ArrayList<Device> routers=new ArrayList<Device>();
-        for(Device d:p.devices)if(d.isRouterLike())routers.add(d);
+        for(Device d:p.devices)if(d.canRoute())routers.add(d); // incl. L3 switch ip routing
         for(int i=0;i<routers.size();i++)for(int j=i+1;j<routers.size();j++){
             Device a=routers.get(i),b=routers.get(j);
             for(Iface fa:a.ifaces)if(fa.hasIp()&&fa.up)for(Iface fb:b.ifaces)if(fb.hasIp()&&fb.up){
@@ -423,7 +435,8 @@ class Engine {
         for(String[] n:d.eigrpNets)if(Ip.wildcardMatch(f.ip,n[0],n[1]))return true;
         return false;}
     boolean ospfCovers(Device d,String subnet,int[] areaOut){if(!d.ospfOn)return false;
-        for(OspfNet o:d.ospfNets){for(Iface f:d.ifaces)if(f.hasIp()&&Ip.network(f.ip,f.mask).equals(subnet)
+        for(OspfNet o:d.ospfNets){for(Iface f:d.ifaces)if(f.hasIp()&&ifaceUpEff(d,f)
+            &&Ip.network(f.ip,f.mask).equals(subnet)
             &&Ip.wildcardMatch(f.ip,o.net,o.wild)){areaOut[0]=o.area;return true;}}return false;}
 
     ArrayList<RouteEntry> dynamicRoutes(Device target){
@@ -478,7 +491,9 @@ class Engine {
                 String nhIp,egress;
                 if(firstAdj.a==target){nhIp=firstAdj.bIf.ip;egress=firstAdj.aIf.name;}
                 else{nhIp=firstAdj.aIf.ip;egress=firstAdj.bIf.name;}
-                for(Iface f:rd.ifaces)if(f.hasIp()&&f.up){String key=Ip.network(f.ip,f.mask)+"/"+f.mask;
+                for(Iface f:rd.ifaces)if(f.hasIp()&&ifaceUpEff(rd,f)
+                    &&ospfCovers(rd,Ip.network(f.ip,f.mask),new int[1])){
+                    String key=Ip.network(f.ip,f.mask)+"/"+f.mask;
                     if(have.contains(key))continue;have.add(key);
                     result.add(new RouteEntry(Ip.network(f.ip,f.mask),f.mask,nhIp,egress,"O",e.getValue()));}}
         }
@@ -529,15 +544,29 @@ class Engine {
     }
 
     boolean aclPermit(Device d,String aclName,String srcIp,String dstIp){
+        return aclPermit(d,aclName,srcIp,dstIp,"icmp",-1,false);}
+    boolean aclPermit(Device d,String aclName,String srcIp,String dstIp,
+                      String proto,int port,boolean established){
         if(aclName==null||aclName.length()==0)return true;
         ArrayList<AclRule> rules=d.acls.get(aclName);
-        if(rules==null||rules.isEmpty())return true;
+        // Referenced but undefined/empty ACL fails closed: a typo in
+        // access-group must not silently become permit-all.
+        if(rules==null||rules.isEmpty())return false;
         ArrayList<AclRule> sorted=new ArrayList<AclRule>(rules);
         Collections.sort(sorted,new Comparator<AclRule>(){public int compare(AclRule x,AclRule y){return x.seq-y.seq;}});
+        String pr=proto==null?"ip":proto.toLowerCase();
         for(AclRule r:sorted){
+            if(!r.proto.equals("ip")&&!r.proto.equals(pr))continue;
+            if(r.established&&!established)continue;
+            if(r.port>=0){
+                if(port<0)continue;
+                boolean pok=r.portOp.equals("eq")?port==r.port
+                    :r.portOp.equals("gt")?port>r.port
+                    :r.portOp.equals("lt")?port<r.port
+                    :r.portOp.equals("neq")?port!=r.port:false;
+                if(!pok)continue;}
             boolean sOk=r.anySrc||Ip.wildcardMatch(srcIp,r.srcNet,r.srcWild);
             boolean dOk=r.anyDst||r.dstNet.length()==0||Ip.wildcardMatch(dstIp,r.dstNet,r.dstWild);
-            // standard ACL (numeric <100 or dst unset) ignores dst
             try{int n=Integer.parseInt(aclName);if(n<100)dOk=true;}catch(Exception e){}
             if(sOk&&dOk)return r.permit;}
         return false; // implicit deny
@@ -550,6 +579,10 @@ class Engine {
     // report success (self-check probe V7 caught this false green).
     SimResult pingInternal(Device src,String dstIp,String srcIpOverride,
                            boolean checkReturn){
+        return pingInternal(src,dstIp,srcIpOverride,checkReturn,"icmp",-1,false);}
+    SimResult pingInternal(Device src,String dstIp,String srcIpOverride,
+                           boolean checkReturn,String proto,int port,
+                           boolean established){
         SimResult res=new SimResult();
         if(!Ip.valid(dstIp))return res.fail("目标地址格式错误："+dstIp);
         if(dstIp.equals("255.255.255.255"))
@@ -657,9 +690,9 @@ class Engine {
                 routeCode=r.code;
                 nextHopIp=r.nextHop.length()>0?r.nextHop:dstIp;
                 // ACL in on ingress
-                if(ingress!=null&&ingress.aclIn.length()>0&&!aclPermit(cur,ingress.aclIn,curSrc,dstIp))
+                if(ingress!=null&&ingress.aclIn.length()>0&&!aclPermit(cur,ingress.aclIn,curSrc,dstIp,proto,port,established))
                     return res.fail("ACL 拦截："+cur.name+" 接口 "+ingress.name+" 入方向 ACL "+ingress.aclIn+" 拒绝了 "+curSrc+" -> "+dstIp);
-                if(egress.aclOut.length()>0&&!aclPermit(cur,egress.aclOut,curSrc,dstIp))
+                if(egress.aclOut.length()>0&&!aclPermit(cur,egress.aclOut,curSrc,dstIp,proto,port,established))
                     return res.fail("ACL 拦截："+cur.name+" 接口 "+egress.name+" 出方向 ACL "+egress.aclOut+" 拒绝了 "+curSrc+" -> "+dstIp);
                 // NAT inside->outside
                 if(ingress!=null&&"inside".equals(ingress.natRole)&&"outside".equals(egress.natRole)){
@@ -699,7 +732,7 @@ class Engine {
             if(nextHopIp.equals(dstIp)){
                 res.reachedDestination=true;
                 if(checkReturn&&hit.dev!=src){
-                    SimResult back=pingInternal(hit.dev,curSrc,dstIp,false);
+                    SimResult back=pingInternal(hit.dev,curSrc,dstIp,false,proto,-1,true);
                     if(!back.ok){res.direction="return";
                         return res.failAt("去程通但回程不通："
                             +back.reason+"（检查回程路由/默认网关）",
@@ -730,20 +763,15 @@ class Engine {
             ?pc.iface("Wireless0"):pc.iface("FastEthernet0");
         if(f==null)f=pc.firstIpIface();
         if(f==null)return "DHCP 失败：设备没有可用接口";
-        // candidates: L2-reachable devices (need probe by their ip) + directly linked devices
+        if(!f.up)return failDhcp(pc,f,"DHCP 失败：接口 "+f.name
+            +" 已 shutdown，先 no shutdown 再获取（检查不会擅自开启接口）");
+        // Candidates must be in the same L2 broadcast domain:
+        // proven by l2Reach to an IP the device owns (checks cable,
+        // shutdown and VLAN). Direct-link/switch expansion without
+        // that proof let DHCP succeed across VLANs/down links.
         LinkedHashSet<Device> cand=new LinkedHashSet<Device>();
-        for(Link l:p.links){int other=l.aDev==pc.id?l.bDev:(l.bDev==pc.id?l.aDev:-1);
-            if(other>=0){Device d=p.dev(other);if(d!=null)cand.add(d);}}
         for(Device d:p.devices)if(d!=pc)for(Iface di:d.ifaces)if(di.hasIp()){
             String[] fr=new String[1];if(l2Reach(pc,f,di.ip,fr)!=null){cand.add(d);break;}}
-        // expand through switches/hubs: devices linked to a switch that pc reaches
-        boolean grew=true;int guard=0;
-        while(grew&&guard++<6){grew=false;
-            for(Device d:new ArrayList<Device>(cand)){
-                if(d.type==DevType.SWITCH||d.type==DevType.HUB||d.type==DevType.CLOUD||d.type==DevType.AP){
-                    for(Link l:p.links){int other=l.aDev==d.id?l.bDev:(l.bDev==d.id?l.aDev:-1);
-                        if(other>=0&&other!=pc.id){Device od=p.dev(other);
-                            if(od!=null&&!cand.contains(od)){cand.add(od);grew=true;}}}}}}
         // DHCP relay: router iface with ip helper-address forwards the
         // broadcast to the named server (pool must serve this subnet).
         for(Device relay:cand)for(Iface rf:relay.ifaces){
@@ -802,11 +830,11 @@ class Engine {
     String failDhcp(Device pc,Iface f,String why){
         pc.pcMode="dhcp";pc.gateway="";pc.dns="";
         if(f!=null){f.ip="169.254."+(pc.id%250+2)+"."+(pc.id*7%250+2);
-            f.mask="255.255.0.0";f.up=true;}
+            f.mask="255.255.0.0";} // never silently un-shutdown
         return why+"；未获得地址，已使用自动专用地址 APIPA "
             +(f!=null?f.ip:"")+"/16（原静态地址已失效，修好 DHCP 后重新获取）";}
     void applyDhcp(Device pc,Iface f,String ip,String mask,String gw,String dns){
-        f.ip=ip;f.mask=mask;f.up=true;pc.gateway=gw;pc.dns=dns;pc.pcMode="dhcp";}
+        f.ip=ip;f.mask=mask;pc.gateway=gw;pc.dns=dns;pc.pcMode="dhcp";}
     boolean ipUsed(String ip){for(Device d:p.devices)for(Iface f:d.ifaces)if(ip.equals(f.ip))return true;
         for(Device d:p.devices)if(d.dhcpBindings.containsValue(ip))return true;return false;}
     boolean excluded(Device srv,String ip){for(String[] e:srv.dhcpExcluded){
@@ -831,7 +859,8 @@ class Engine {
         return allocRange(srv,start,end);}
     String allocRange(Device srv,String start,String end){
         long a=Ip.parse(start),b=Ip.parse(end);if(a<0||b<a)return null;
-        for(long v=a;v<=b;v++){String ip=Ip.fmt(v);if(!ipUsed(ip)&&!excluded(srv,ip))return ip;}
+        long lim=Math.min(b,a+65535); // cap scan: pool larger than /16 is a config error
+        for(long v=a;v<=lim;v++){String ip=Ip.fmt(v);if(!ipUsed(ip)&&!excluded(srv,ip))return ip;}
         return null;}
 
     // DNS + Web
@@ -869,8 +898,8 @@ class Engine {
         if(f.hasIp()&&f.ip.equals(ip))return d;return null;}
     String resolveHost(Device pc,String host){
         if(Ip.valid(host))return host;
-        Device byName=p.devByName(host);
-        if(byName!=null&&byName.firstIpIface()!=null)return byName.firstIpIface().ip;
+        // No device-name shortcut: names resolve only via the
+        // configured DNS server + records (or use the IP directly).
         if(pc.dns.length()==0)return "";
         Device dnsSrv=deviceByIp(pc.dns);
         if(dnsSrv==null||dnsSrv.type!=DevType.SERVER||!dnsSrv.dnsOn)return "";
@@ -893,12 +922,19 @@ class Engine {
         Device srv=ip.length()>0?deviceByIp(ip):null;
         String gate=serviceGate(pc,serverHost,"邮件（SMTP 25）",srv!=null&&srv.mailOn);
         if(gate!=null)return gate;
+        if(to==null||!to.contains("@")||to.startsWith("@")||to.endsWith("@"))
+            return "邮件发送失败：收件人格式应为 user@"+srv.mailDomain;
+        String dom=to.substring(to.indexOf('@')+1);
+        if(!dom.equalsIgnoreCase(srv.mailDomain))
+            return "邮件发送失败：域名 "+dom+" 不是本邮件服务器的域 "
+                +srv.mailDomain+"，无法投递";
         String from=pc.name.toLowerCase()+"@"+srv.mailDomain;
         // deliver to recipient device mailbox if it exists in topology, else server spool
         String user=to.contains("@")?to.substring(0,to.indexOf('@')):to;
         Device rcpt=null;
         for(Device d:p.devices)if(d.isEnd()&&d.name.equalsIgnoreCase(user))rcpt=d;
-        String msg=from+"|"+subject+"|"+body;
+        String msg=from+"|"+subject.replace("|","｜")
+            +"|"+body.replace("|","｜");
         if(rcpt!=null)rcpt.mailBox.add(msg);else srv.mailBox.add(msg);
         return "邮件已投递："+from+" -> "+to+"（经 "+srv.name+" SMTP 25"
             +(rcpt!=null?"，已送达 "+rcpt.name+" 收件箱":"，存入服务器邮箱")+"）";}
@@ -923,6 +959,7 @@ class Engine {
         String ip=resolveHost(pc,host);Device srv=ip.length()>0?deviceByIp(ip):null;
         String gate=serviceGate(pc,host,"FTP（21）",srv!=null&&srv.ftpOn);
         if(gate!=null)return gate;
+        if(name==null||name.trim().length()==0)return "上传失败：文件名不能为空";
         srv.ftpFiles.put(name,content);
         return "上传成功："+name+"（"+content.length()+" 字节）-> "+srv.name;}
     String ftpGet(Device pc,String host,String name){
@@ -937,7 +974,9 @@ class Engine {
         String ip=resolveHost(pc,host);Device srv=ip.length()>0?deviceByIp(ip):null;
         String gate=serviceGate(pc,host,"TFTP（UDP 69）",srv!=null&&srv.tftpOn);
         if(gate!=null)return gate;
-        if(upload){srv.ftpFiles.put(name,content);
+        if(upload){if(name==null||name.trim().length()==0)
+                return "TFTP 上传失败：文件名不能为空";
+            srv.ftpFiles.put(name,content);
             return "TFTP 上传成功："+name+" -> "+srv.name;}
         String c=srv.ftpFiles.get(name);
         if(c==null)return "TFTP 失败：服务器上没有文件 "+name;
@@ -951,6 +990,11 @@ class Engine {
             return "AAA 认证成功：用户 "+user+" 通过 "+srv.name+" RADIUS 认证（Access-Accept）";
         return "AAA 认证失败：用户名或密码错误（Access-Reject）";}
     String trafficGen(Device pc,String dstHost,String proto,int port,int count){
+        if(count<1||count>100)return "流量生成失败：数量应为 1-100，收到 "+count;
+        if(proto==null||!(proto.equalsIgnoreCase("ICMP")
+                ||proto.equalsIgnoreCase("TCP")||proto.equalsIgnoreCase("UDP")))
+            return "流量生成失败：协议应为 ICMP/TCP/UDP";
+        proto=proto.toUpperCase();
         String ip=resolveHost(pc,dstHost);
         if(ip.length()==0)return "无法解析目标 "+dstHost;
         Device dst=deviceByIp(ip);
@@ -1047,7 +1091,11 @@ class Engine {
     // Complex PDU (PT Add Complex PDU): protocol + port through the real
     // ping path, then an honest service check at the destination.
     SimResult complexPdu(Device src,Device dst,String proto,int port){
-        SimResult base=pdu(src,dst);
+        if(proto!=null)proto=proto.toUpperCase();
+        SimResult base;
+        if(dst==null||dst.firstIpIface()==null)base=pdu(src,dst);
+        else base=pingInternal(src,dst.firstIpIface().ip,null,true,
+            proto==null?"icmp":proto.toLowerCase(),port,false);
         if(!base.ok)return base;
         if(proto==null||proto.equals("ICMP")){base.reason="ICMP Echo 成功";return base;}
         boolean open=false;String svc="";

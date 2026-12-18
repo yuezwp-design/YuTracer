@@ -41,7 +41,12 @@ class PcCmd {
             String host=SSH_PENDING.remove(pc.id);
             Device target=eng.deviceByIp(eng.resolveHost(pc,host));
             if(target==null)return "Connection closed.";
-            Cli cli=new Cli(p,target);cli.mode="priv";
+            String want=target.enableSecret.length()>0?target.enableSecret
+                :target.enablePassword.length()>0?target.enablePassword
+                :target.linePassword;
+            if(want.length()>0&&!line.equals(want))
+                return "Permission denied, please try again.\nConnection closed.";
+            Cli cli=new Cli(p,target); // user mode; enable still gated
             CLI_SESSIONS.put(pc.id,cli);
             recordConn(pc,"TCP",localIp(pc)+":49152",eng.resolveHost(pc,host)+":22","ESTABLISHED");
             return "Welcome to "+target.name+" (SSH)\n"+cli.prompt();}
@@ -459,10 +464,13 @@ class PcCmd {
             SSH_PENDING.put(pc.id,host);
             return "The authenticity of host '"+host+" ("+ip+")' can't be established.\n"
                 +"Warning: Permanently added '"+host+"' (ECDSA) to the list of known hosts.\n"
-                +"admin@"+host+"'s password:（输入任意密码回车）";}
+                +"admin@"+host+"'s password:";}
         Cli cli=new Cli(p,target);
         CLI_SESSIONS.put(pc.id,cli);
         recordConn(pc,"TCP",localIp(pc)+":49154",ip+":23","ESTABLISHED");
+        if(target.linePassword.length()>0){cli.awaiting="line";
+            return "Trying "+ip+"...\nConnected to "+target.name+".\n"
+                +"Escape character is '^]'.\n\nUser Access Verification\n\nPassword:";}
         return "Trying "+ip+"...\nConnected to "+target.name+".\n"
             +"Escape character is '^]'.\n\nUser Access Verification\n\n"+cli.prompt();}
 }

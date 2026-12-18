@@ -7,10 +7,6 @@ import android.view.View;
 // size = full icon box in px; icon is centred on (cx,cy).
 class Icons {
     static float density=2f; // px per dp, for icon optical sizing
-    static final int BODY_TOP=0xFF5B8CC0, BODY_BOT=0xFF2F5D8F, BODY_EDGE=0xFF1E3D5C;
-    static final int BODY_TOP_D=0xFF6E97C4, BODY_BOT_D=0xFF3A6CA3;
-    static final int SCREEN_TOP=0xFFBFE0F5, SCREEN_BOT=0xFF6FA8D8;
-    static final int GREY_TOP=0xFFD7DEE6, GREY_BOT=0xFF93A5B8, GREY_EDGE=0xFF54687C;
     static final int GREEN=0xFF2FA84F, ORANGE=0xFFE8821E;
 
     static Paint fill(int c){Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setStyle(Paint.Style.FILL);p.setColor(c);return p;}
@@ -50,6 +46,7 @@ class Icons {
     static void draw(Canvas cv,DevType t,float cx,float cy,float size,boolean dark){
         float u=size/2f;
         int top=dark?PT_TOP_D:PT_TOP, bot=dark?PT_BOT_D:PT_BOT;
+        int edge=dark?0xFF7FA8C9:PT_EDGE;
         shadow(cv,cx,cy,u);
         switch(t){
         case ROUTER: {
@@ -66,18 +63,18 @@ class Icons {
             wallP.arcTo(new RectF(cx-w,topCy-topH,cx+w,topCy+topH),0,180,false);
             wallP.close();
             cv.drawPath(wallP,grad(cx,cy,u,PT_MID,bot));
-            cv.drawPath(wallP,stroke(PT_EDGE,Math.max(1.2f,u*0.035f)));
+            cv.drawPath(wallP,stroke(edge,Math.max(1.2f,u*0.035f)));
             // top face
             RectF topFace=new RectF(cx-w,topCy-topH,cx+w,topCy+topH);
             cv.drawOval(topFace,grad(cx,topCy,u,0xFFC4DAEE,top));
-            cv.drawOval(topFace,stroke(PT_EDGE,Math.max(1.2f,u*0.035f)));
+            cv.drawOval(topFace,stroke(edge,Math.max(1.2f,u*0.035f)));
             gloss(cv,cx-u*0.25f,topCy-u*0.12f,u*0.55f,u*0.20f);
             // four arrows on the top face (flattened by perspective)
-            float aw=u*0.11f, ox=u*0.30f, oy=u*0.16f, lx=u*0.52f, ly=u*0.24f;
+            float aw=u*0.13f, ox=u*0.30f, oy=u*0.16f, lx=u*0.52f, ly=u*0.24f;
             arrow(cv,cx-lx,topCy-oy,cx+lx,topCy-oy,aw,0xFF3E6E9E);
             arrow(cv,cx+lx,topCy+oy,cx-lx,topCy+oy,aw,0xFF3E6E9E);
-            arrow(cv,cx-ox,topCy+ly,cx-ox,topCy-ly,aw,0xCC3E6E9E);
-            arrow(cv,cx+ox,topCy-ly,cx+ox,topCy+ly,aw,0xCC3E6E9E);
+            arrow(cv,cx-ox,topCy+ly,cx-ox,topCy-ly,aw,0xFF2A4E6E);
+            arrow(cv,cx+ox,topCy-ly,cx+ox,topCy+ly,aw,0xFF2A4E6E);
             // front LEDs on the wall
             for(int i=0;i<3;i++)
                 cv.drawCircle(cx-u*0.30f+i*u*0.30f,topCy+wall+u*0.10f,u*0.05f,fill(GREEN));
@@ -85,36 +82,36 @@ class Icons {
         case SWITCH: case HUB: {
             // PT 2960-24TT: flat blue slab, thin front face, pale top face.
             boolean hub=t==DevType.HUB;
-            float w2=u*1.0f, h=u*0.34f, topOff=u*0.26f;
+            float w2=hub?u*0.86f:u*1.0f, h=hub?u*0.30f:u*0.38f, topOff=u*0.26f;
             float topY=cy-u*0.34f;
             Path topFace=new Path();
             topFace.moveTo(cx-w2,topY+topOff);topFace.lineTo(cx-w2+u*0.30f,topY);
             topFace.lineTo(cx+w2,topY);topFace.lineTo(cx+w2-u*0.30f,topY+topOff);topFace.close();
             cv.drawPath(topFace,grad(cx,topY,u,0xFFC4DAEE,top));
-            cv.drawPath(topFace,stroke(PT_EDGE,Math.max(1.2f,u*0.035f)));
+            cv.drawPath(topFace,stroke(edge,Math.max(1.2f,u*0.035f)));
             gloss(cv,cx-u*0.3f,topY+u*0.08f,u*0.6f,u*0.10f);
             // right side face
             Path side=new Path();
             side.moveTo(cx+w2-u*0.30f,topY+topOff);side.lineTo(cx+w2,topY);
             side.lineTo(cx+w2,topY+h+topOff);side.lineTo(cx+w2-u*0.30f,topY+h+topOff);side.close();
             cv.drawPath(side,fill(PT_MID));
-            cv.drawPath(side,stroke(PT_EDGE,Math.max(1.2f,u*0.035f)));
+            cv.drawPath(side,stroke(edge,Math.max(1.2f,u*0.035f)));
             // front face
             RectF front=new RectF(cx-w2,topY+topOff,cx+w2-u*0.30f,topY+topOff+h);
             cv.drawRect(front,grad(cx,cy,u,PT_MID,bot));
-            cv.drawRect(front,stroke(PT_EDGE,Math.max(1.2f,u*0.035f)));
+            cv.drawRect(front,stroke(edge,Math.max(1.2f,u*0.035f)));
             float fy=topY+topOff+h/2;
             if(hub){
                 int n=6;float pw=u*0.20f,gap=((w2*2-u*0.30f)-n*pw)/(n+1);
                 for(int i=0;i<n;i++){float x=cx-w2+gap+i*(pw+gap);
                     cv.drawRect(new RectF(x,fy-u*0.11f,x+pw,fy+u*0.11f),fill(0xFF16324E));
-                    cv.drawCircle(x+pw/2,fy-u*0.20f,u*0.045f,fill(GREEN));}
+                    cv.drawCircle(x+pw/2,fy-u*0.22f,Math.max(1.6f,u*0.06f),fill(GREEN));}
             }else{
                 float aw=u*0.10f;
-                arrow(cv,cx-u*0.72f,fy-u*0.09f,cx+u*0.18f,fy-u*0.09f,aw,0xFFFFFFFF);
-                arrow(cv,cx+u*0.18f,fy+u*0.12f,cx-u*0.72f,fy+u*0.12f,aw,0xE6FFFFFF);
+                arrow(cv,cx-u*0.72f,fy-u*0.09f,cx+u*0.18f,fy-u*0.09f,aw,0xFF16406B);
+                arrow(cv,cx+u*0.18f,fy+u*0.12f,cx-u*0.72f,fy+u*0.12f,aw,0xE616406B);
                 for(int i=0;i<3;i++)
-                    cv.drawCircle(cx+u*0.34f+i*u*0.16f,fy,u*0.045f,fill(GREEN));
+                    cv.drawCircle(cx+u*0.34f+i*u*0.16f,fy,Math.max(1.6f,u*0.06f),fill(GREEN));
             }
             break; }
         case PC: {
@@ -122,7 +119,7 @@ class Icons {
             float w2=u*0.82f,h=u*0.60f;
             RectF bezel=new RectF(cx-w2,cy-h,cx+w2,cy+h*0.66f);
             cv.drawRoundRect(bezel,u*0.07f,u*0.07f,grad(cx,cy,u,top,PT_MID));
-            cv.drawRoundRect(bezel,u*0.07f,u*0.07f,stroke(PT_EDGE,Math.max(1.2f,u*0.04f)));
+            cv.drawRoundRect(bezel,u*0.07f,u*0.07f,stroke(edge,Math.max(1.2f,u*0.04f)));
             RectF scr=new RectF(cx-w2+u*0.10f,cy-h+u*0.10f,cx+w2-u*0.10f,cy+h*0.66f-u*0.16f);
             cv.drawRect(scr,grad(cx,cy,u,0xFFD9ECFA,0xFF7FB3D5));
             Path shine=new Path();
@@ -134,13 +131,13 @@ class Icons {
             cv.drawRoundRect(new RectF(cx-u*0.44f,cy+h*0.92f,cx+u*0.44f,cy+h*1.08f),
                 u*0.05f,u*0.05f,grad(cx,cy,u,PT_MID,bot));
             cv.drawRoundRect(new RectF(cx-u*0.44f,cy+h*0.92f,cx+u*0.44f,cy+h*1.08f),
-                u*0.05f,u*0.05f,stroke(PT_EDGE,Math.max(1f,u*0.03f)));
+                u*0.05f,u*0.05f,stroke(edge,Math.max(1f,u*0.03f)));
             break; }
         case LAPTOP: {
             float w2=u*0.78f,h=u*0.56f;
             RectF bezel=new RectF(cx-w2,cy-h-u*0.12f,cx+w2,cy+h*0.58f);
             cv.drawRoundRect(bezel,u*0.07f,u*0.07f,grad(cx,cy,u,top,PT_MID));
-            cv.drawRoundRect(bezel,u*0.07f,u*0.07f,stroke(PT_EDGE,Math.max(1.2f,u*0.04f)));
+            cv.drawRoundRect(bezel,u*0.07f,u*0.07f,stroke(edge,Math.max(1.2f,u*0.04f)));
             RectF scr=new RectF(cx-w2+u*0.10f,cy-h-u*0.02f,cx+w2-u*0.10f,cy+h*0.58f-u*0.10f);
             cv.drawRect(scr,grad(cx,cy,u,0xFFD9ECFA,0xFF7FB3D5));
             Path shine=new Path();
@@ -151,7 +148,7 @@ class Icons {
             base.moveTo(cx-w2,cy+h*0.58f);base.lineTo(cx+w2,cy+h*0.58f);
             base.lineTo(cx+w2+u*0.22f,cy+h*1.0f);base.lineTo(cx-w2-u*0.22f,cy+h*1.0f);base.close();
             cv.drawPath(base,grad(cx,cy,u,top,PT_MID));
-            cv.drawPath(base,stroke(PT_EDGE,Math.max(1.2f,u*0.04f)));
+            cv.drawPath(base,stroke(edge,Math.max(1.2f,u*0.04f)));
             cv.drawRoundRect(new RectF(cx-u*0.34f,cy+h*0.70f,cx+u*0.34f,cy+h*0.86f),
                 u*0.04f,u*0.04f,fill(0x33000000));
             break; }
@@ -163,15 +160,15 @@ class Icons {
             side.moveTo(cx+w2,cy-h+u*0.14f);side.lineTo(cx+w2+u*0.20f,cy-h);
             side.lineTo(cx+w2+u*0.20f,cy+h-u*0.14f);side.lineTo(cx+w2,cy+h);side.close();
             cv.drawPath(side,fill(PT_MID));
-            cv.drawPath(side,stroke(PT_EDGE,Math.max(1.2f,u*0.035f)));
+            cv.drawPath(side,stroke(edge,Math.max(1.2f,u*0.035f)));
             Path topFace=new Path();
             topFace.moveTo(cx-w2,cy-h+u*0.14f);topFace.lineTo(cx-w2+u*0.20f,cy-h);
             topFace.lineTo(cx+w2+u*0.20f,cy-h);topFace.lineTo(cx+w2,cy-h+u*0.14f);topFace.close();
             cv.drawPath(topFace,fill(0xFFC4DAEE));
-            cv.drawPath(topFace,stroke(PT_EDGE,Math.max(1.2f,u*0.035f)));
+            cv.drawPath(topFace,stroke(edge,Math.max(1.2f,u*0.035f)));
             RectF body=new RectF(cx-w2,cy-h+u*0.14f,cx+w2,cy+h);
             cv.drawRect(body,grad(cx,cy,u,PT_MID,bot));
-            cv.drawRect(body,stroke(PT_EDGE,Math.max(1.2f,u*0.04f)));
+            cv.drawRect(body,stroke(edge,Math.max(1.2f,u*0.04f)));
             gloss(cv,cx-w2*0.4f,cy-h*0.55f,w2*0.5f,h*0.35f);
             for(int i=0;i<3;i++){
                 float y=cy-h+u*0.42f+i*u*0.58f;
@@ -179,21 +176,21 @@ class Icons {
                     u*0.04f,u*0.04f,fill(0xFF24425E));
                 cv.drawCircle(cx+w2-u*0.24f,y+u*0.20f,u*0.065f,fill(GREEN));
                 Paint vent=stroke(0xFFB9D2E8,Math.max(1f,u*0.04f));
-                for(int k=0;k<3;k++)cv.drawLine(cx-w2+u*0.20f,y+u*(0.11f+k*0.10f),
-                    cx+w2-u*0.42f,y+u*(0.11f+k*0.10f),vent);
+                for(int k=0;k<2;k++)cv.drawLine(cx-w2+u*0.20f,y+u*(0.14f+k*0.14f),
+                    cx+w2-u*0.42f,y+u*(0.14f+k*0.14f),vent);
             }
             break; }
         case ASA: {
             // firewall: brick wall with shield
             float w2=u*0.95f,h=u*0.72f;
             RectF body=new RectF(cx-w2,cy-h,cx+w2,cy+h);
-            cv.drawRoundRect(body,u*0.10f,u*0.10f,grad(cx,cy,u,0xFFB45309,0xFF92400E));
-            cv.drawRoundRect(body,u*0.10f,u*0.10f,stroke(0xFF78350F,Math.max(1.2f,u*0.04f)));
-            Paint brick=stroke(0x66FFFFFF,Math.max(1f,u*0.045f));
-            for(int i=1;i<4;i++)cv.drawLine(cx-w2,cy-h+i*h/2,cx+w2,cy-h+i*h/2,brick);
-            for(int r=0;r<4;r++)for(int i=0;i<3;i++){
-                float x=cx-w2+(i+(r%2)*0.5f+0.5f)*(w2*2/3.5f);
-                cv.drawLine(x,cy-h+r*h/2,x,cy-h+(r+1)*h/2,brick);}
+            cv.drawRoundRect(body,u*0.10f,u*0.10f,grad(cx,cy,u,PT_MID,bot));
+            cv.drawRoundRect(body,u*0.10f,u*0.10f,stroke(edge,Math.max(1.2f,u*0.04f)));
+            Paint brick=stroke(0x40FFFFFF,Math.max(1f,u*0.04f));
+            for(int i=1;i<3;i++)cv.drawLine(cx-w2,cy-h+i*h*2/3,cx+w2,cy-h+i*h*2/3,brick);
+            for(int r=0;r<3;r++)for(int i=0;i<2;i++){
+                float x=cx-w2+(i+(r%2)*0.5f+0.75f)*(w2*2/3f);
+                cv.drawLine(x,cy-h+r*h*2/3,x,cy-h+(r+1)*h*2/3,brick);}
             Path shield=new Path();
             shield.moveTo(cx,cy-h*0.55f);shield.lineTo(cx+u*0.34f,cy-h*0.34f);
             shield.lineTo(cx+u*0.34f,cy+u*0.10f);
@@ -201,39 +198,51 @@ class Icons {
             shield.quadTo(cx-u*0.34f,cy+h*0.45f,cx-u*0.34f,cy+u*0.10f);
             shield.lineTo(cx-u*0.34f,cy-h*0.34f);shield.close();
             cv.drawPath(shield,fill(0xFFFFFFFF));
-            cv.drawPath(shield,stroke(0xFF92400E,Math.max(1.2f,u*0.04f)));
-            arrow(cv,cx-u*0.18f,cy,cx+u*0.18f,cy,u*0.09f,0xFFB45309);
+            cv.drawPath(shield,stroke(edge,Math.max(1.2f,u*0.04f)));
+            arrow(cv,cx-u*0.18f,cy,cx+u*0.18f,cy,u*0.10f,0xFF1756C4);
             break; }
         case CLOUD: {
-            Paint cp=fill(dark?0xFF334155:0xFFE2E8F0);
+            Paint cp=fill(dark?0xFF5B7A99:0xFFDCE9F5);
             cv.drawCircle(cx-u*0.45f,cy+u*0.18f,u*0.42f,cp);
             cv.drawCircle(cx+u*0.05f,cy-u*0.22f,u*0.52f,cp);
             cv.drawCircle(cx+u*0.52f,cy+u*0.18f,u*0.40f,cp);
             cv.drawRect(new RectF(cx-u*0.85f,cy+u*0.10f,cx+u*0.90f,cy+u*0.52f),cp);
-            Paint cs=stroke(0xFF64748B,Math.max(1.2f,u*0.04f));
-            cv.drawArc(new RectF(cx-u*0.57f,cy-u*0.74f,cx+u*0.57f,cy+u*0.30f),180,180,false,cs);
-            arrow(cv,cx-u*0.42f,cy+u*0.16f,cx+u*0.42f,cy+u*0.16f,u*0.10f,0xFF2563EB);
-            arrow(cv,cx+u*0.42f,cy+u*0.38f,cx-u*0.42f,cy+u*0.38f,u*0.10f,0xFF0891B2);
+            Paint cs=stroke(dark?0xFFA8C6E0:0xFF54687C,Math.max(1.2f,u*0.045f));
+            Path cloud=new Path();
+            cloud.moveTo(cx-u*0.85f,cy+u*0.52f);
+            cloud.arcTo(new RectF(cx-u*0.87f,cy-u*0.24f,cx-u*0.03f,cy+u*0.60f),90,150,false);
+            cloud.arcTo(new RectF(cx-u*0.47f,cy-u*0.74f,cx+u*0.57f,cy+u*0.30f),180,165,false);
+            cloud.arcTo(new RectF(cx+u*0.12f,cy-u*0.22f,cx+u*0.92f,cy+u*0.58f),225,135,false);
+            cloud.lineTo(cx-u*0.85f,cy+u*0.52f);cloud.close();
+            cv.drawPath(cloud,cs);
+            arrow(cv,cx-u*0.42f,cy+u*0.16f,cx+u*0.42f,cy+u*0.16f,u*0.10f,dark?0xFFA8CCFF:0xFF1756C4);
+            arrow(cv,cx+u*0.42f,cy+u*0.38f,cx-u*0.42f,cy+u*0.38f,u*0.10f,dark?0xFFA8CCFF:0xFF1756C4);
             break; }
         case AP: {
+            // ceiling AP: dome with signal arcs above, no antennas
             Paint arc=stroke(ORANGE,Math.max(2f,u*0.10f));
-            for(int i=1;i<=3;i++){float r=u*0.26f*i;
-                cv.drawArc(new RectF(cx-r,cy-u*0.28f-r,cx+r,cy-u*0.28f+r),-140,100,false,arc);}
-            cv.drawCircle(cx,cy-u*0.28f,u*0.10f,fill(ORANGE));
-            float w2=u*0.72f,topY=cy+u*0.28f,hh=u*0.42f;
-            RectF body=new RectF(cx-w2,topY,cx+w2,topY+hh);
-            cv.drawRoundRect(body,u*0.08f,u*0.08f,grad(cx,cy,u,PT_MID,bot));
-            cv.drawRoundRect(body,u*0.08f,u*0.08f,stroke(PT_EDGE,Math.max(1.2f,u*0.035f)));
-            for(int i=0;i<3;i++)
-                cv.drawCircle(cx-u*0.36f+i*u*0.36f,topY+hh/2,u*0.06f,fill(GREEN));
+            for(int i=1;i<=3;i++){float r=u*0.24f*i;
+                cv.drawArc(new RectF(cx-r,cy-u*0.30f-r,cx+r,cy-u*0.30f+r),-140,100,false,arc);}
+            cv.drawCircle(cx,cy-u*0.30f,u*0.09f,fill(ORANGE));
+            Path dome=new Path();
+            dome.moveTo(cx-u*0.78f,cy+u*0.62f);
+            dome.arcTo(new RectF(cx-u*0.78f,cy-u*0.16f,cx+u*0.78f,cy+u*0.62f),180,180,false);
+            dome.close();
+            cv.drawPath(dome,grad(cx,cy,u,0xFFC4DAEE,PT_MID));
+            cv.drawPath(dome,stroke(edge,Math.max(1.2f,u*0.04f)));
+            cv.drawRoundRect(new RectF(cx-u*0.78f,cy+u*0.56f,cx+u*0.78f,cy+u*0.72f),
+                u*0.06f,u*0.06f,grad(cx,cy,u,PT_MID,bot));
+            cv.drawRoundRect(new RectF(cx-u*0.78f,cy+u*0.56f,cx+u*0.78f,cy+u*0.72f),
+                u*0.06f,u*0.06f,stroke(edge,Math.max(1.2f,u*0.035f)));
+            cv.drawCircle(cx,cy+u*0.64f,Math.max(1.6f,u*0.06f),fill(GREEN));
             break; }
         case WIRELESS: {
             // PT WRT300N-style: blue box, two antennas, signal arcs.
-            Paint ant=stroke(PT_EDGE,Math.max(2f,u*0.09f));
+            Paint ant=stroke(edge,Math.max(2f,u*0.09f));
             cv.drawLine(cx-u*0.60f,cy+u*0.30f,cx-u*0.94f,cy-u*0.78f,ant);
             cv.drawLine(cx+u*0.60f,cy+u*0.30f,cx+u*0.94f,cy-u*0.78f,ant);
-            cv.drawCircle(cx-u*0.94f,cy-u*0.78f,u*0.09f,fill(PT_EDGE));
-            cv.drawCircle(cx+u*0.94f,cy-u*0.78f,u*0.09f,fill(PT_EDGE));
+            cv.drawCircle(cx-u*0.94f,cy-u*0.78f,u*0.09f,fill(edge));
+            cv.drawCircle(cx+u*0.94f,cy-u*0.78f,u*0.09f,fill(edge));
             Paint arc=stroke(ORANGE,Math.max(2f,u*0.10f));
             for(int i=1;i<=2;i++){float r=u*0.30f*i;
                 cv.drawArc(new RectF(cx-r,cy-u*0.08f-r,cx+r,cy-u*0.08f+r),-135,90,false,arc);}
@@ -243,15 +252,15 @@ class Icons {
             topFace.moveTo(cx-w2,topY+topOff);topFace.lineTo(cx-w2+u*0.24f,topY);
             topFace.lineTo(cx+w2,topY);topFace.lineTo(cx+w2-u*0.24f,topY+topOff);topFace.close();
             cv.drawPath(topFace,grad(cx,topY,u,0xFFC4DAEE,top));
-            cv.drawPath(topFace,stroke(PT_EDGE,Math.max(1.2f,u*0.035f)));
+            cv.drawPath(topFace,stroke(edge,Math.max(1.2f,u*0.035f)));
             Path side=new Path();
             side.moveTo(cx+w2-u*0.24f,topY+topOff);side.lineTo(cx+w2,topY);
             side.lineTo(cx+w2,topY+hh);side.lineTo(cx+w2-u*0.24f,topY+topOff+hh);side.close();
             cv.drawPath(side,fill(PT_MID));
-            cv.drawPath(side,stroke(PT_EDGE,Math.max(1.2f,u*0.035f)));
+            cv.drawPath(side,stroke(edge,Math.max(1.2f,u*0.035f)));
             RectF body=new RectF(cx-w2,topY+topOff,cx+w2-u*0.24f,topY+topOff+hh);
             cv.drawRect(body,grad(cx,cy,u,PT_MID,bot));
-            cv.drawRect(body,stroke(PT_EDGE,Math.max(1.2f,u*0.035f)));
+            cv.drawRect(body,stroke(edge,Math.max(1.2f,u*0.035f)));
             for(int i=0;i<4;i++)
                 cv.drawCircle(cx-u*0.68f+i*u*0.30f,topY+topOff+hh/2,u*0.06f,fill(GREEN));
             break; }
@@ -265,15 +274,15 @@ class Icons {
         if("auto".equals(kind)){
             // lightning bolt (PT automatically-choose-connection icon)
             Path bolt=new Path();
-            bolt.moveTo(cx+u*0.28f,cy-u*0.95f);bolt.lineTo(cx-u*0.42f,cy+u*0.18f);
-            bolt.lineTo(cx-u*0.02f,cy+u*0.18f);bolt.lineTo(cx-u*0.28f,cy+u*0.95f);
+            bolt.moveTo(cx+u*0.24f,cy-u*0.80f);bolt.lineTo(cx-u*0.42f,cy+u*0.18f);
+            bolt.lineTo(cx-u*0.02f,cy+u*0.18f);bolt.lineTo(cx-u*0.24f,cy+u*0.80f);
             bolt.lineTo(cx+u*0.46f,cy-u*0.20f);bolt.lineTo(cx+u*0.04f,cy-u*0.20f);bolt.close();
-            cv.drawPath(bolt,fill(0xFFF5A623));
+            cv.drawPath(bolt,fill(0xFFE8821E));
             cv.drawPath(bolt,stroke(0xFFB96F00,Math.max(1.2f,u*0.05f)));
             return;
         }
         if("console".equals(kind)){
-            Paint cp=stroke(0xFF7FB3D5,Math.max(2.5f,u*0.13f));
+            Paint cp=stroke(dark?0xFF7FB3D5:0xFF35719F,Math.max(2.5f,u*0.13f));
             Path path=new Path();
             path.moveTo(cx-u*0.9f,cy+u*0.7f);
             path.cubicTo(cx-u*0.9f,cy-u*0.8f,cx+u*0.9f,cy-u*0.8f,cx+u*0.9f,cy+u*0.7f);
@@ -293,7 +302,7 @@ class Icons {
             plug(cv,cx+u*0.92f,cy,u,dark);
             return;
         }
-        Paint p=stroke("fiber".equals(kind)?ORANGE:line,Math.max(2.5f,u*0.13f));
+        Paint p=stroke("fiber".equals(kind)?(dark?ORANGE:0xFFC25E00):line,Math.max(2.5f,u*0.13f));
         if("cross".equals(kind))p.setPathEffect(new DashPathEffect(new float[]{u*0.34f,u*0.22f},0));
         Path path=new Path();
         path.moveTo(cx-u*0.92f,cy+u*0.55f);
@@ -366,9 +375,11 @@ class ToolIconView extends View {
             ||kind.equals("traffic")||kind.equals("edit")||kind.equals("text")
             ||kind.equals("ipcfg")||kind.equals("server")||kind.equals("service")
             ||kind.equals("settings")||kind.equals("key"))u*=1.58f;
+        boolean chevKind=kind.equals("chevron")||kind.equals("down");
+        if(chevKind)u*=0.78f; // small thin chevron, matched to row text
         int ink=tint;
-        float sw=Math.max(1.2f*Icons.density,Math.min(
-            UiTokens.ICON_STROKE_DP*Icons.density,u*0.16f));
+        float sw=Math.min((chevKind?UiTokens.CHEVRON_STROKE_DP
+            :UiTokens.ICON_STROKE_DP)*Icons.density,u*0.22f);
         Paint st=Icons.stroke(ink,sw);
         Paint fl=Icons.fill(ink);
         if(kind.equals("new")){ // blank page with folded corner
@@ -420,9 +431,9 @@ class ToolIconView extends View {
             cv.drawLine(cx+u*0.32f,cy-u*0.32f,cx-u*0.32f,cy+u*0.32f,st);
         }else if(kind.equals("note")){ // sticky note
             RectF r=new RectF(cx-u*0.65f,cy-u*0.75f,cx+u*0.65f,cy+u*0.75f);
-            cv.drawRoundRect(r,u*0.1f,u*0.1f,Icons.fill(0xFFFFE9A8));
-            cv.drawRoundRect(r,u*0.1f,u*0.1f,Icons.stroke(0xFFB8860B,Math.max(1.2f,u*0.1f)));
-            Paint ln=Icons.stroke(0xFF8A6D1A,Math.max(1.4f,u*0.12f));
+            cv.drawRoundRect(r,u*0.1f,u*0.1f,Icons.fill(dark?0xFF3A3520:0xFFFFE9A8));
+            cv.drawRoundRect(r,u*0.1f,u*0.1f,st);
+            Paint ln=st;
             cv.drawLine(cx-u*0.4f,cy-u*0.35f,cx+u*0.4f,cy-u*0.35f,ln);
             cv.drawLine(cx-u*0.4f,cy,cx+u*0.4f,cy,ln);
             cv.drawLine(cx-u*0.4f,cy+u*0.35f,cx+u*0.1f,cy+u*0.35f,ln);
@@ -438,7 +449,7 @@ class ToolIconView extends View {
             Path flap=new Path();flap.moveTo(cx-u*0.85f,cy-u*0.35f);
             flap.lineTo(cx,cy-u*0.95f);flap.lineTo(cx+u*0.85f,cy-u*0.35f);flap.close();
             cv.drawPath(flap,st);
-            cv.drawCircle(cx,cy+u*0.2f,u*0.16f,Icons.fill(0xFFF5A623));
+            cv.drawCircle(cx,cy+u*0.2f,u*0.16f,fl);
         }else if(kind.equals("move")){ // four-way move arrows
             cv.drawLine(cx-u*0.8f,cy,cx+u*0.8f,cy,st);
             cv.drawLine(cx,cy-u*0.8f,cx,cy+u*0.8f,st);
@@ -876,6 +887,10 @@ class ToolIconView extends View {
                 cx+u*0.3f,cy+u*0.05f),-200,230,false,st);
             cv.drawLine(cx+u*0.05f,cy-u*0.02f,cx,cy+u*0.22f,st);
             cv.drawCircle(cx,cy+u*0.48f,u*0.08f,fl);
+        }else{ // unknown kind: visible fallback, never blank
+            cv.drawRoundRect(new RectF(cx-u*0.7f,cy-u*0.7f,cx+u*0.7f,cy+u*0.7f),
+                u*0.18f,u*0.18f,st);
+            cv.drawCircle(cx,cy,u*0.14f,fl);
         }
     }
 }
